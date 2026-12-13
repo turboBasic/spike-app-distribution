@@ -2,6 +2,8 @@ import json
 import os
 import shutil
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -60,15 +62,12 @@ class WorkerTests(unittest.TestCase):
                 worker.calculate(1, 1)
 
     def test_malformed_oversized_and_mismatched_responses_fail(self):
-        cases = [
-            (b"not json", b""),
-            (b" " * (worker.MAX_RESPONSE_BYTES + 1), b""),
-            (json.dumps({"protocol_version": 1, "operation": "calculate", "seed": 2, "samples": 1, "estimate": 3.0}).encode(), b""),
-        ]
-        for stdout, stderr in cases:
-            with self.subTest(stdout=stdout[:16]), patch.object(worker, "worker_path", return_value=self.executable), patch.object(
-                worker.subprocess, "run", return_value=worker.subprocess.CompletedProcess([], 0, stdout, stderr)
-            ):
+        cases = [b"not json", b" " * (worker.MAX_RESPONSE_BYTES + 1), json.dumps({"protocol_version": 1, "operation": "calculate", "seed": 2, "samples": 1, "estimate": 3.0}).encode()]
+        for index, stdout in enumerate(cases):
+            executable = Path(self.tempdir.name) / f"response-{index}"
+            executable.write_text(f"#!/bin/sh\ncat >/dev/null\nprintf '%s' '{stdout.decode()}'\n")
+            executable.chmod(0o755)
+            with self.subTest(stdout=stdout[:16]), patch.object(worker, "worker_path", return_value=executable):
                 with self.assertRaises(worker.WorkerError):
                     worker.calculate(1, 1)
 
@@ -81,6 +80,48 @@ class WorkerTests(unittest.TestCase):
         with patch.object(worker, "worker_path", return_value=executable):
             with self.assertRaisesRegex(worker.WorkerError, "exceeds size limit"):
                 worker.calculate(1, 1)
+
+    def test_worker_resolution_ignores_path_decoys(self):
+        decoy_dir = Path(self.tempdir.name) / "decoys"
+        decoy_dir.mkdir()
+        decoy = decoy_dir / "geo-worker"
+        decoy.write_text("#!/bin/sh\necho decoy\n")
+        decoy.chmod(0o755)
+        with patch.dict(os.environ, {"PATH": str(decoy_dir)}):
+            response = self.invoke()
+        self.assertEqual(response.estimate, 3.1356)
+
+    def test_interrupt_kills_and_reaps_child(self):
+        pidfile = Path(self.tempdir.name) / "child.pid"
+        sleeper = Path(self.tempdir.name) / "sleeper"
+        sleeper.write_text(f"#!{os.sys.executable}\nimport sys, time\nsys.stdin.read()\nopen({str(pidfile)!r}, 'w').write(str(__import__('os').getpid()))\ntime.sleep(30)\n")
+        sleeper.chmod(0o755)
+        original_popen = worker.subprocess.Popen
+
+        class InterruptingProcess:
+            def __init__(self, *args, **kwargs):
+                self.child = original_popen(*args, **kwargs)
+                self.interrupted = False
+
+            def __getattr__(self, name):
+                return getattr(self.child, name)
+
+            def wait(self, *args, **kwargs):
+                if not self.interrupted:
+                    self.interrupted = True
+                    for _ in range(100):
+                        if pidfile.exists():
+                            break
+                        time.sleep(0.01)
+                    raise KeyboardInterrupt
+                return self.child.wait(*args, **kwargs)
+
+        with patch.object(worker, "worker_path", return_value=sleeper), patch.object(worker.subprocess, "Popen", InterruptingProcess):
+            with self.assertRaises(KeyboardInterrupt):
+                worker.calculate(1, 1)
+        pid = int(pidfile.read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ class CliTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = Path("tmp/build/development-install").resolve()
+        shutil.rmtree(cls.root, ignore_errors=True)
         subprocess.run(["uv", "pip", "install", "--python", ".venv/bin/python", "--target", str(cls.root), "."], check=True, capture_output=True)
         cls.worker_dir = cls.root / "portable_geo_spike" / "bin"
         cls.worker_dir.mkdir(parents=True)
