@@ -1,0 +1,24 @@
+[python]
+version = "3.13.18"
+pbs_release = "20261211"
+
+[targets.darwin-arm64]
+os = "Darwin"
+architecture = "arm64"
+rust = "aarch64-apple-darwin"
+pbs_url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.13.18%2B20261211-aarch64-apple-darwin-install_only.tar.gz"
+pbs_sha256 = "137a78fae17e63f1e099bb4efb721bcdd71325ad56bb2d548611a641e794f26f"
+
+[targets.linux-amd64]
+os = "Linux"
+architecture = "x86_64"
+rust = "x86_64-unknown-linux-gnu"
+pbs_url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.13.18%2B20261211-x86_64-unknown-linux-gnu-install_only.tar.gz"
+pbs_sha256 = "edb354775570823a7f1e9beb417e53fa74463e194540178808eb6392bce02277"
+
+[targets.windows-amd64]
+os = "Windows"
+architecture = "AMD64"
+rust = "x86_64-pc-windows-msvc"
+pbs_url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.13.18%2B20261211-x86_64-pc-windows-msvc-install_only.tar.gz"
+pbs_sha256 = "b2beeb6595d743546592a04c476f80b0f840073c04f281993b07499f7c80fa9e"
