@@ -59,6 +59,27 @@ class CliTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(invalid.exists())
 
+    def test_doctor_reports_process_versions_and_functional_checks(self):
+        result = self.run_cli("doctor", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["version"], "0.1.0")
+        self.assertEqual(Path(report["python"]["executable"]), self.python)
+        self.assertEqual(report["worker"]["path"], str(self.worker_dir / "geo-worker"))
+        self.assertTrue(report["checks"]["worker"]["ok"])
+        self.assertTrue(report["checks"]["geospatial"]["ok"])
+        self.assertIn("gdal", report["dependencies"])
+        worker = self.worker_dir / "geo-worker"
+        saved = worker.read_bytes()
+        try:
+            worker.unlink()
+            missing = self.run_cli("doctor", "--json")
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertFalse(json.loads(missing.stdout)["checks"]["worker"]["ok"])
+        finally:
+            worker.write_bytes(saved)
+            worker.chmod(0o755)
+
 
 if __name__ == "__main__":
     unittest.main()
