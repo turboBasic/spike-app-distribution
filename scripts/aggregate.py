@@ -367,7 +367,7 @@ def _write(output: Path, tag: str, distribution: str, targets: dict[str, dict[st
 def aggregate(artifacts_dir: Path, tag: str, output_dir: Path) -> dict[str, object]:
     match = RELEASE_TAG.fullmatch(tag)
     if not match:
-        raise RuntimeError(f"release tag must be vX.Y.Z: {tag}")
+        raise RuntimeError(f"release tag must be strict vX.Y.Z: {tag}")
     version = ".".join(match.groups())
     if version != PROJECT["version"]:
         raise RuntimeError(f"tag version {version} does not match project version {PROJECT['version']}")
