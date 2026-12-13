@@ -79,6 +79,34 @@ def _expected_wheel(target: str, version: str) -> str:
     return f"portable_geo_spike-{version}-py3-none-{TARGETS[target]}.whl"
 
 
+def select_target_wheel(manifest: dict[str, object], target: str) -> dict[str, str]:
+    if target not in TARGETS:
+        raise ValueError(f"unsupported registry smoke target: {target}")
+    targets = manifest.get("targets")
+    target_data = targets.get(target) if isinstance(targets, dict) else None
+    artifacts = target_data.get("artifacts") if isinstance(target_data, dict) else None
+    wheel = artifacts.get("wheel") if isinstance(artifacts, dict) else None
+    version = manifest.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
+        raise ValueError("aggregate manifest version is invalid")
+    if not isinstance(wheel, dict):
+        raise ValueError(f"aggregate manifest is missing the {target} wheel")
+    filename = wheel.get("filename")
+    digest = wheel.get("sha256")
+    if filename != _expected_wheel(target, version) or not isinstance(digest, str) or not SHA256_PATTERN.fullmatch(digest):
+        raise ValueError(f"aggregate manifest wheel record is invalid for {target}")
+    return {"filename": filename, "version": version, "sha256": digest}
+
+
+def verify_target_wheel(path: Path, manifest: dict[str, object], target: str) -> dict[str, str]:
+    record = select_target_wheel(manifest, target)
+    if path.is_symlink() or not path.is_file() or path.name != record["filename"]:
+        raise ValueError(f"registry returned an unexpected wheel for {target}")
+    if _sha256(path) != record["sha256"]:
+        raise ValueError(f"registry wheel digest differs from the aggregate manifest for {target}")
+    return record
+
+
 def validate_bundle(bundle_dir: Path, tag: str, wheel_dir: Path) -> list[Path]:
     match = TAG_PATTERN.fullmatch(tag)
     if not match:
@@ -176,6 +204,29 @@ def _validate_bundle_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wheel_info_command(args: argparse.Namespace) -> int:
+    try:
+        record = select_target_wheel(_read_json(args.manifest), args.target)
+    except (OSError, ValueError) as error:
+        print(f"wheel selection failed: {error}", file=sys.stderr)
+        return 1
+    if args.output:
+        args.output.write_text("".join(f"{key}={value}\n" for key, value in record.items()))
+    else:
+        print(json.dumps(record))
+    return 0
+
+
+def _verify_wheel_command(args: argparse.Namespace) -> int:
+    try:
+        record = verify_target_wheel(args.wheel, _read_json(args.manifest), args.target)
+    except (OSError, ValueError) as error:
+        print(f"registry wheel verification failed: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(record))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -194,6 +245,16 @@ def main(argv: list[str] | None = None) -> int:
     bundle.add_argument("--tag", required=True)
     bundle.add_argument("--wheel-dir", type=Path, required=True)
     bundle.set_defaults(handler=_validate_bundle_command)
+    wheel_info = commands.add_parser("wheel-info")
+    wheel_info.add_argument("--manifest", type=Path, required=True)
+    wheel_info.add_argument("--target", required=True)
+    wheel_info.add_argument("--output", type=Path)
+    wheel_info.set_defaults(handler=_wheel_info_command)
+    verify_wheel = commands.add_parser("verify-wheel")
+    verify_wheel.add_argument("--manifest", type=Path, required=True)
+    verify_wheel.add_argument("--target", required=True)
+    verify_wheel.add_argument("--wheel", type=Path, required=True)
+    verify_wheel.set_defaults(handler=_verify_wheel_command)
     args = parser.parse_args(argv)
     return args.handler(args)
 

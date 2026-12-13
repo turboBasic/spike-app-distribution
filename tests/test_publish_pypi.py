@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.publish_pypi import TARGETS, validate_bundle, validate_source
+from scripts.publish_pypi import TARGETS, select_target_wheel, validate_bundle, validate_source, verify_target_wheel
 
 
 TAG = "v0.2.0"
@@ -87,6 +87,19 @@ class PublishPypiBundleTests(unittest.TestCase):
         sums = "".join(f"{hashlib.sha256(content).hexdigest()}  {name}\n" for name, content in sorted(payloads.items()))
         (bundle / "SHA256SUMS").write_text(sums)
         return bundle, manifest
+
+    def test_selects_target_wheel_and_rejects_digest_mismatch(self):
+        for target in TARGETS:
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                bundle, manifest = self._bundle(root)
+                record = select_target_wheel(manifest, target)
+                self.assertEqual(record["filename"], next(bundle.glob(f"*{TARGETS[target]}.whl")).name)
+                wheel = bundle / record["filename"]
+                verify_target_wheel(wheel, manifest, target)
+                wheel.write_bytes(b"wrong registry wheel")
+                with self.assertRaisesRegex(ValueError, "digest"):
+                    verify_target_wheel(wheel, manifest, target)
 
     def test_accepts_exact_manifest_and_three_wheels(self):
         with tempfile.TemporaryDirectory() as temporary:
