@@ -148,7 +148,7 @@ Model: GPT-6-Luna
 
 Read brief §4–7.
 
-- [ ] **7.1 Only protected jobs can publish.** Gate separate protected jobs in release.yml behind successful aggregation and explicit configuration. Grant contents write only to GitHub Release creation and id-token write only to the Linux PyPA Trusted Publishing job. Publish archives and supporting files to GitHub and wheels to the selected registry.
+- [x] **7.1 Only protected jobs can publish.** Gate separate protected jobs in release.yml behind successful aggregation and explicit configuration. Grant contents write only to GitHub Release creation and id-token write only to the Linux PyPA Trusted Publishing job. Publish archives and supporting files to GitHub and wheels to the selected registry.
 
     Verify: Inspect workflow conditions for PR, dispatch, unauthorized tag and authorized tag. Only the last may reach publishers. A build-only rehearsal reaches neither publisher. Compare each job input to the tested manifest and reject altered bytes.
 

@@ -56,9 +56,21 @@ Local verification: `actionlint` accepted both workflows; `yq` parsed both YAML 
 
 ## Phase 7.1 protected publisher wiring
 
-`release.yml` now has separate GitHub Release and PyPI publisher jobs. Both require a successful tag-push aggregation and their own repository variable (`ENABLE_GITHUB_RELEASE=true` or `ENABLE_PYPI_PUBLISH=true`), and each uses a protected environment (`github-release` or `pypi`). PRs, manual build-only dispatches, unauthorized tags and build failures do not satisfy these job conditions. The GitHub publisher alone has `contents: write`; the PyPI publisher alone has `id-token: write`. Both download the immutable aggregate workflow artifact and verify every file against `SHA256SUMS` before publishing. PyPI receives only the wheels selected byte-for-byte from that verified bundle.
+`release.yml` has separate GitHub Release, PyPI and TestPyPI publisher jobs. Each requires a tag push, its explicit repository variable (`ENABLE_GITHUB_RELEASE`, `ENABLE_PYPI_PUBLISH` or `ENABLE_TESTPYPI_PUBLISH`) set to `true`, and successful aggregation. The GitHub publisher alone has `contents: write`; the registry publishers alone have `id-token: write`. All download the aggregate workflow artifact and verify it against `SHA256SUMS` before publication. PyPI and TestPyPI receive only wheels selected from that verified bundle.
 
-Local verification: `yq` parsed the release workflow, and inspection confirmed the event, tag, configuration-variable and aggregation-result gates, isolated permissions and identical aggregate artifact inputs. `git diff --check` and `mise exec -- prek run --all-files` passed. A build-only rehearsal, protected-environment approvals, artifact tamper rejection inside GitHub jobs, GitHub Release creation and OIDC/TestPyPI publication are **NOT RUN** under the instruction not to run remote CI or publish/upload artifacts. Reproduce the build-only check with `workflow_dispatch` on a non-tag ref; verify neither publisher starts. After repository variables and environment protections are configured, push an authorized version tag and inspect the publisher jobs' downloaded artifact and checksum logs. Do not enable either variable until the owner has configured and approved the corresponding protected environment and PyPI Trusted Publisher.
+Build-only dispatch rehearsal: `gh workflow run release.yml --ref spike/portable-python-phase-1` completed successfully on `e9c3f52c71ac098a11604dc841bb63847f9b263a9542f9a3bb32bfdf86270ec1`. [Run 49113402783](https://github.com/turboBasic/spike-app-distribution/actions/runs/49113402783) was triggered by `workflow_dispatch`. `release.yml` defines no dispatch inputs. The workflow path proves publisher isolation: aggregation requires `github.event_name == 'push'` and a tag ref; every publisher has the same event/ref requirements plus its corresponding `ENABLE_*` variable and aggregate success. No publisher variables were set. The run confirmed `aggregate` (job 151080237606), `publish-github-release` (151080238510), `publish-pypi` (151080238986) and `publish-testpypi-rehearsal` (151080238284) were all skipped. No release or registry upload occurred.
+
+All five native jobs passed, including tested package and inspection-evidence uploads. The workflow artifact outputs were:
+
+| Target artifact | Size (bytes) |
+|---|---:|
+| `portable-python-darwin-arm64-macos-15-e9c3f52c71ac098a11604dc841bb63847f9b263a9542f9a3bb32bfdf86270ec1` | 79,736,050 |
+| `portable-python-darwin-arm64-macos-26-e9c3f52c71ac098a11604dc841bb63847f9b263a9542f9a3bb32bfdf86270ec1` | 79,739,115 |
+| `portable-python-linux-amd64-ubuntu-24.04-e9c3f52c71ac098a11604dc841bb63847f9b263a9542f9a3bb32bfdf86270ec1` | 161,540,903 |
+| `portable-python-windows-amd64-windows-2022-e9c3f52c71ac098a11604dc841bb63847f9b263a9542f9a3bb32bfdf86270ec1` | 123,280,164 |
+| `portable-python-windows-amd64-windows-2025-e9c3f52c71ac098a11604dc841bb63847f9b263a9542f9a3bb32bfdf86270ec1` | 123,278,583 |
+
+Inspection-evidence artifacts were also uploaded for each runner: Linux 22,145 bytes; macOS 15 21,837; macOS 26 21,855; Windows 2022 22,349; Windows 2025 22,350. These are GitHub Actions workflow artifacts, not registry uploads. The rehearsal confirms build-only dispatch and skipped publisher jobs; protected-environment approvals, publisher checksum execution, release creation and OIDC registry publication remain **NOT RUN**.
 
 ## Phase 7.2 registry rehearsal and retry instructions
 
