@@ -68,6 +68,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["worker"]["path"], str(self.worker_dir / "geo-worker"))
         self.assertTrue(report["checks"]["worker"]["ok"])
         self.assertTrue(report["checks"]["geospatial"]["ok"])
+        self.assertIn("pydantic", report["dependencies"])
         self.assertIn("gdal", report["dependencies"])
         worker = self.worker_dir / "geo-worker"
         saved = worker.read_bytes()
