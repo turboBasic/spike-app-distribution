@@ -132,13 +132,24 @@ jobs:
         working-directory: tmp/release-bundle
         run: sha256sum --check SHA256SUMS
 
+      - name: Prepare archive-only release metadata
+        working-directory: tmp/release-bundle
+        run: |
+          mkdir release-assets
+          cp *.tar.gz *.zip build-manifest.json LICENSES.json release-assets/
+          sed -E '/\.whl.*SHA-256/d' RELEASE_NOTES.md > release-assets/RELEASE_NOTES.md
+          { for file in release-assets/*.tar.gz release-assets/*.zip release-assets/build-manifest.json release-assets/LICENSES.json release-assets/RELEASE_NOTES.md; do (cd release-assets && sha256sum "${file#release-assets/}"); done; } > release-assets/SHA256SUMS
+          cp release-assets/SHA256SUMS release-assets/RELEASE_NOTES.md .
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
         run: >-
-          gh release create "$TAG" tmp/release-bundle/* --repo "$REPOSITORY"
+          gh release create "$TAG" tmp/release-bundle/*.tar.gz tmp/release-bundle/*.zip
+          tmp/release-bundle/SHA256SUMS tmp/release-bundle/build-manifest.json
+          tmp/release-bundle/LICENSES.json tmp/release-bundle/RELEASE_NOTES.md --repo "$REPOSITORY"
           --title "Portable Geo Spike $TAG"
           --notes-file tmp/release-bundle/RELEASE_NOTES.md
 
