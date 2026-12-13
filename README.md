@@ -148,4 +148,4 @@ Keep the launcher and its `runtime` directory together. `doctor --json` should r
 
 ## Validation status
 
-Real-release mise installation, correct asset selection, intact runtime, public launcher, map generation and pin/upgrade using two published versions: **NOT RUN**. Independent WSL2 Ubuntu AMD64 checksum, offline doctor/calculate/map and output inspection: **NOT RUN**. These checks require a published release and an independent Windows/WSL host. Follow the reproduction steps above and record the logs and hashes in `docs/spike-results.md` before making compatibility claims.
+Real-release mise installation, correct asset selection, intact runtime, public launcher, map generation and pin/upgrade from v0.1.0 to v0.2.0: **PASS** on Ubuntu 24.04, macOS 15 and Windows Server 2025. Independent WSL2 Ubuntu AMD64 smoke using the v0.1.0 Linux artifact (checksum, doctor, calculate, map, output inspection and one relocation): **PASS**. WSL2 validation of v0.2.0 remains **NOT RUN**. See `docs/spike-results.md` for run links and evidence limits.

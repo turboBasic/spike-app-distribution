@@ -14,7 +14,7 @@ Evidence updated 2026-12-13. `PASS` is limited to the named host and collected e
 | Archive names, checksums, modes, wheel tags and shared worker hashes | PASS | PASS | PASS | Partial: v0.1.0 archive checksum passed; wheel tags and shared-worker hashes NOT RUN |
 | mise install from a real release, map execution and pin/upgrade | PASS (0.1.0→0.2.0) | PASS (0.1.0→0.2.0) | PASS (0.1.0→0.2.0) | NOT RUN |
 | Linux artifact run under WSL2 Ubuntu AMD64 | N/A | N/A | N/A | PASS (v0.1.0) |
-| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PASS | PASS | PASS | Partial; expansion size and timing NOT RUN |
+| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PARTIAL: compressed sizes, build timings, versions and baselines recorded; expanded size and v0.2.0 cold-start NOT MEASURED | PARTIAL: compressed sizes, build timings, versions and baselines recorded; expanded size and v0.2.0 cold-start NOT MEASURED | PARTIAL: compressed sizes, build timings, versions and baselines recorded; expanded size and v0.2.0 cold-start NOT MEASURED | Partial: v0.1.0 runtime versions recorded; expanded size and startup timing NOT RUN |
 
 ## Phase 1 build-input evidence
 
@@ -102,7 +102,7 @@ The eleven acceptance checks above are the brief’s §5 list. This evidence cov
 | Archive names, checksums, modes, wheel tags and shared worker hashes | PASS (local and release artifact) | PASS (runner and release artifact) | PASS (runner and release artifact) | Partial: v0.1.0 archive checksum passed; wheel tags and shared-worker hashes NOT RUN |
 | mise install from a real release, map execution and pin/upgrade | PASS (mise run on macOS 15; v0.1.0→v0.2.0) | PASS (mise run on Ubuntu 24.04; v0.1.0→v0.2.0) | PASS (mise run on Windows 2025; v0.1.0→v0.2.0) | NOT RUN |
 | Linux artifact run under WSL2 Ubuntu AMD64 | N/A | N/A | N/A | PASS (v0.1.0 only) |
-| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PASS (CI evidence; macOS 15 and 26 runners; local macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | Partial: v0.1.0 runtime versions recorded; artifact expansion size and timing NOT RUN |
+| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PARTIAL: CI build timings, versions and tested baselines recorded; expanded size and v0.2.0 cold-start NOT MEASURED | PARTIAL: CI build timings, versions and tested baseline recorded; expanded size and v0.2.0 cold-start NOT MEASURED | PARTIAL: CI build timings, versions and tested baselines recorded; expanded size and v0.2.0 cold-start NOT MEASURED | Partial: v0.1.0 runtime versions recorded; expanded size and startup timing NOT RUN |
 
 ### v0.2.0 published artifact inventory
 

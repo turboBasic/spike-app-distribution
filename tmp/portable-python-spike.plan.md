@@ -1,6 +1,6 @@
 # Portable Python distribution spike
 
-**Status: complete (2026-12-13).**
+**Status: in progress (2026-12-13).**
 
 ## Ground rules
 
@@ -152,15 +152,15 @@ Read brief §4–7.
 
     Verify: Inspect workflow conditions for PR, dispatch, unauthorized tag and authorized tag. Only the last may reach publishers. A build-only rehearsal reaches neither publisher. Compare each job input to the tested manifest and reject altered bytes.
 
-- [x] **7.2 Registry rehearsal and retry instructions are reproducible.** Document owner, name availability, registration, environment approval, OIDC setup and TestPyPI rehearsal in README.md. For registry tests fetch the exact project wheel from the intended index, verify its digest and use pre-resolved PyPI dependency wheels. Recover partial releases by comparing remote hashes and retrying missing files only. Require a new version on mismatch.
+- [ ] **7.2 Registry rehearsal and retry instructions are reproducible.** Document owner, name availability, registration, environment approval, OIDC setup and TestPyPI rehearsal in README.md. For registry tests fetch the exact project wheel from the intended index, verify its digest and use pre-resolved PyPI dependency wheels. Recover partial releases by comparing remote hashes and retrying missing files only. Require a new version on mismatch.
 
-    Verify: Check README commands against workflow environment names and artifact paths. With authorization verify downloaded registry files and installed commands on each target. Never rebuild for a retry.
+    Verify: Check README commands against workflow environment names and artifact paths. With authorization verify downloaded registry files and installed commands on each target. Never rebuild for a retry. This verification remains NOT RUN: registry authorization and setup were unavailable, so exact wheel fetch, digest verification and installed-command checks were not performed for any target.
 
 - [x] **7.3 Users can reproduce all three installation paths.** Complete README.md with local build, manual extraction, optional PATH, uv tool install/upgrade/uninstall, map invocation, platform troubleshooting and unsigned quarantine/SmartScreen limits. Verify pinned mise GitHub backend syntax against a real authorized release including asset selection, stripping and bin_path. Document WSL2 Ubuntu AMD64 steps to verify Linux checksum, extract, run doctor/calculate/map offline and inspect outputs.
 
     Verify: Run local manual extraction and uv examples outside the checkout. Require real mise evidence of correct asset, intact runtime, public launcher and map, plus pin/upgrade with two versions when available. Require independent WSL evidence. Record unavailable runs as NOT RUN.
 
-- [x] **7.4 The results support a bounded recommendation.** In docs/spike-results.md record clean OS and WSL results, actual tested OS/glibc floors, commands, run links, hashes, compressed and expanded sizes, startup/build durations, failures and remediation in docs/spike-results.md. Recommend validated, validated with constraints or not validated. Mark this scratch plan complete with the execution date after the final commit.
+- [ ] **7.4 The results support a bounded recommendation.** In docs/spike-results.md record clean OS and WSL results, actual tested OS/glibc floors, commands, run links, hashes, compressed and expanded sizes, startup/build durations, failures and remediation in docs/spike-results.md. Recommend validated, validated with constraints or not validated. Mark this scratch plan complete with the execution date after the final commit.
 
     Verify: Cross-check all eleven §5 bullets against PASS, FAIL or NOT RUN per applicable host. Require real mise evidence of correct asset, intact runtime, public launcher and map, plus pin/upgrade with two versions when available. Require independent WSL evidence. No PASS without logs or measurements and no compatibility claims below tested baselines.
 
