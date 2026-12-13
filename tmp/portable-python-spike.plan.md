@@ -148,7 +148,7 @@ Model: GPT-6-Luna
 
 Read brief §4–7.
 
-- [x] **7.1 Only protected jobs can publish.** Gate separate protected jobs in release.yml behind successful aggregation and explicit configuration. Grant contents write only to GitHub Release creation and id-token write only to the Linux PyPA Trusted Publishing job. Publish archives and supporting files to GitHub and wheels to the selected registry.
+- [ ] **7.1 Only protected jobs can publish.** Gate separate protected jobs in release.yml behind successful aggregation and explicit configuration. Grant contents write only to GitHub Release creation and id-token write only to the Linux PyPA Trusted Publishing job. Publish archives and supporting files to GitHub and wheels to the selected registry.
 
     Verify: Inspect workflow conditions for PR, dispatch, unauthorized tag and authorized tag. Only the last may reach publishers. A build-only rehearsal reaches neither publisher. Compare each job input to the tested manifest and reject altered bytes.
 
@@ -156,7 +156,7 @@ Read brief §4–7.
 
     Verify: Check README commands against workflow environment names and artifact paths. With authorization verify downloaded registry files and installed commands on each target. Never rebuild for a retry.
 
-- [x] **7.3 Users can reproduce all three installation paths.** Complete README.md with local build, manual extraction, optional PATH, uv tool install/upgrade/uninstall, map invocation, platform troubleshooting and unsigned quarantine/SmartScreen limits. Verify pinned mise GitHub backend syntax against a real authorized release including asset selection, stripping and bin_path. Document WSL2 Ubuntu AMD64 steps to verify Linux checksum, extract, run doctor/calculate/map offline and inspect outputs.
+- [ ] **7.3 Users can reproduce all three installation paths.** Complete README.md with local build, manual extraction, optional PATH, uv tool install/upgrade/uninstall, map invocation, platform troubleshooting and unsigned quarantine/SmartScreen limits. Verify pinned mise GitHub backend syntax against a real authorized release including asset selection, stripping and bin_path. Document WSL2 Ubuntu AMD64 steps to verify Linux checksum, extract, run doctor/calculate/map offline and inspect outputs.
 
     Verify: Run local manual extraction and uv examples outside the checkout. Require real mise evidence of correct asset, intact runtime, public launcher and map, plus pin/upgrade with two versions when available. Require independent WSL evidence. Record unavailable runs as NOT RUN.
 
