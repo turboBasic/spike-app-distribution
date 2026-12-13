@@ -77,7 +77,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["version"], "0.1.0")
         self.assertEqual(Path(report["python"]["executable"]), self.python)
         worker_name = "geo-worker.exe" if os.name == "nt" else "geo-worker"
-        self.assertEqual(report["worker"]["path"], str(self.worker_dir / worker_name))
+        self.assertEqual(Path(report["worker"]["path"]), self.worker_dir / worker_name)
         self.assertTrue(report["checks"]["worker"]["ok"])
         self.assertTrue(report["checks"]["geospatial"]["ok"])
         self.assertIn("pydantic", report["dependencies"])
