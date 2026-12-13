@@ -5,18 +5,21 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tomllib
+import zipfile
+from email.parser import Parser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.preflight import verify_digest
-from scripts.wheel import TARGETS as WHEEL_TARGETS, _verify_wheel
+from scripts.wheel import TARGETS as WHEEL_TARGETS, _verify_wheel, wheel_artifact, worker_artifact
 
 TARGETS = {
     host: wheel_target
@@ -49,6 +52,29 @@ def _probe(python: Path) -> dict[str, object]:
         "'paths': {key: sysconfig.get_path(key) for key in ('purelib', 'platlib', 'scripts', 'data')}}))"
     )
     return json.loads(subprocess.check_output([str(python), "-I", "-c", code], text=True))
+
+
+def _wheel_identity(wheel: Path) -> tuple[str, str]:
+    with zipfile.ZipFile(wheel) as archive:
+        metadata_paths = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
+        if len(metadata_paths) != 1:
+            raise RuntimeError(f"expected one wheel METADATA file, found {len(metadata_paths)}")
+        metadata = Parser().parsestr(archive.read(metadata_paths[0]).decode())
+    if not metadata.get("Name") or not metadata.get("Version"):
+        raise RuntimeError("wheel metadata is missing its distribution name or version")
+    return metadata["Name"], metadata["Version"]
+
+
+def _remove_direct_wheel_reference(site_packages: Path, name: str, version: str) -> None:
+    normalize = lambda value: re.sub(r"[-_.]+", "-", value).lower()
+    matches = []
+    for metadata_path in site_packages.glob("*.dist-info/METADATA"):
+        metadata = Parser().parsestr(metadata_path.read_text())
+        if normalize(metadata.get("Name", "")) == normalize(name) and metadata.get("Version") == version:
+            matches.append(metadata_path.parent / "direct_url.json")
+    if len(matches) != 1:
+        raise RuntimeError(f"expected one installed {name} {version} metadata directory, found {len(matches)}")
+    matches[0].unlink(missing_ok=True)
 
 
 def _copy_licenses(runtime: Path, licenses: Path) -> None:
@@ -98,17 +124,18 @@ def package(target: str | None = None) -> Path:
     if preflight["pbs_sha256"] != config["pbs_sha256"]:
         raise RuntimeError("preflight PBS digest does not match the pinned target digest")
 
-    wheels = list((build / "dist").glob("*.whl"))
-    if len(wheels) != 1:
-        raise RuntimeError(f"expected one tested wheel in {build / 'dist'}, found {len(wheels)}")
+    wheel = wheel_artifact(build, target)
     wheel_platform = WHEEL_TARGETS[host][1]
-    if not wheels[0].name.endswith(f"-py3-none-{wheel_platform}.whl"):
-        raise RuntimeError(f"wheel tag does not match {target}: {wheels[0].name}")
-    worker = build / ("geo-worker.exe" if platform.system() == "Windows" else "geo-worker")
+    if not wheel.name.endswith(f"-py3-none-{wheel_platform}.whl"):
+        raise RuntimeError(f"wheel tag does not match {target}: {wheel.name}")
+    wheel_name, wheel_version = _wheel_identity(wheel)
+    if wheel_version != build_manifest["version"]:
+        raise RuntimeError(f"wheel version does not match native build: {wheel_version}")
+    worker = worker_artifact(build, target)
     worker_digest = build_manifest["binaries"]["geo-worker"]["sha256"]
     if _sha256(worker) != worker_digest:
         raise RuntimeError("native worker differs from the recorded build output")
-    _verify_wheel(wheels[0], worker_digest)
+    _verify_wheel(wheel, worker_digest)
 
     staging = build / "staging"
     working = build / "staging.new"
@@ -151,11 +178,12 @@ def package(target: str | None = None) -> Path:
         check=True,
     )
     subprocess.run(
-        ["uv", "pip", "install", "--python", str(python), "--break-system-packages", "--no-deps", "--no-build", "--no-index", "--find-links", str(wheels[0].parent), f"portable-geo-spike=={build_manifest['version']}"],
+        ["uv", "pip", "install", "--python", str(python), "--break-system-packages", "--no-deps", "--no-build", str(wheel)],
         cwd=build,
         env=install_env,
         check=True,
     )
+    _remove_direct_wheel_reference(Path(probe["paths"]["purelib"]), wheel_name, wheel_version)
 
     for path in scripts.iterdir():
         if path.name not in pbs_scripts:
@@ -186,8 +214,8 @@ def package(target: str | None = None) -> Path:
         "version": build_manifest["version"],
         "python": str(python),
         "paths": probe["paths"],
-        "wheel": str(wheels[0]),
-        "wheel_sha256": _sha256(wheels[0]),
+        "wheel": str(wheel),
+        "wheel_sha256": _sha256(wheel),
         "worker_sha256": worker_digest,
         "launcher": str(launcher),
         "pbs_sha256": config["pbs_sha256"],

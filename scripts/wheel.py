@@ -43,15 +43,28 @@ def build() -> Path:
         repaired = build_dir / "repaired"
         repaired.mkdir(exist_ok=True)
         subprocess.run(["auditwheel", "repair", "--plat", expected_platform, "--wheel-dir", str(repaired), str(wheel)], check=True)
-        repaired_wheels = list(repaired.glob("*.whl"))
-        if len(repaired_wheels) != 1:
-            raise RuntimeError(f"expected one auditwheel output, found {len(repaired_wheels)}")
-        wheel = repaired_wheels[0]
+        wheel = wheel_artifact(build_dir, target)
     if not wheel.name.endswith("-" + expected_platform + ".whl"):
         raise RuntimeError(f"unsupported or unexpected wheel tag: {wheel.name}")
-    _inspect_native(worker=build_dir / _worker_name(), target=target)
+    _inspect_native(worker=worker_artifact(build_dir, target), target=target)
     _verify_wheel(wheel, manifest["binaries"]["geo-worker"]["sha256"])
     return wheel
+
+
+def wheel_artifact(build_dir: Path, target: str) -> Path:
+    if target not in {target_name for target_name, _ in TARGETS.values()}:
+        raise RuntimeError(f"unsupported wheel target: {target}")
+    directory = build_dir / ("repaired" if target == "linux-amd64" else "dist")
+    wheels = sorted(directory.glob("*.whl"))
+    if len(wheels) != 1:
+        raise RuntimeError(f"expected one {target} wheel in {directory}, found {len(wheels)}")
+    return wheels[0]
+
+
+def worker_artifact(build_dir: Path, target: str) -> Path:
+    if target not in {target_name for target_name, _ in TARGETS.values()}:
+        raise RuntimeError(f"unsupported worker target: {target}")
+    return build_dir / ("geo-worker.exe" if target == "windows-amd64" else "geo-worker")
 
 
 def _inspect_native(worker: Path, target: str) -> None:
@@ -101,10 +114,6 @@ def _verify_wheel(wheel: Path, expected_digest: str) -> None:
             actual = "sha256=" + base64.urlsafe_b64encode(sha256(data).digest()).decode().rstrip("=")
             if digest != actual or size != str(len(data)):
                 raise RuntimeError(f"invalid wheel RECORD entry: {path}")
-
-
-def _worker_name() -> str:
-    return "geo-worker.exe" if platform.system() == "Windows" else "geo-worker"
 
 
 def _version() -> str:

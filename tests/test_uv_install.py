@@ -6,9 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 import platform
-import shutil
 
-from scripts.wheel import TARGETS
+from scripts.wheel import TARGETS, wheel_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class UvInstallTests(unittest.TestCase):
     def test_platform_wheel_installs_and_runs_outside_checkout(self):
         build = ROOT / "tmp" / "build" / TARGETS[(platform.system(), platform.machine())][0]
-        wheel = next((build / "dist").glob("*.whl"))
+        wheel = wheel_artifact(build, TARGETS[(platform.system(), platform.machine())][0])
         manifest = json.loads((build / "build.json").read_text())
         uv = Path(shutil.which("uv") or "uv").resolve()
         with tempfile.TemporaryDirectory(prefix="portable geo tool ") as temporary:
@@ -34,7 +33,7 @@ class UvInstallTests(unittest.TestCase):
                 env=env,
                 check=True,
             )
-            command = root / "bin" / "portable-geo-spike"
+            command = root / "bin" / ("portable-geo-spike.exe" if platform.system() == "Windows" else "portable-geo-spike")
             version = subprocess.check_output([str(command), "--version"], cwd=root, env=env, text=True).strip()
             self.assertEqual(version, manifest["version"])
             doctor = json.loads(subprocess.check_output([str(command), "doctor", "--json"], cwd=root, env=env, text=True))

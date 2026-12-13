@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 import zipfile
 
-from scripts.package import TARGETS, _python_executable, package
+from scripts.package import TARGETS, _python_executable, _wheel_identity, package
+from scripts.wheel import wheel_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,7 +20,8 @@ class RuntimeTests(unittest.TestCase):
         runtime = staging / "runtime"
         build = ROOT / "tmp" / "build" / target
         build_manifest = json.loads((build / "build.json").read_text())
-        wheel = next((build / "dist").glob("*.whl"))
+        wheel = wheel_artifact(build, target)
+        wheel_name, wheel_version = _wheel_identity(wheel)
         with zipfile.ZipFile(wheel) as archive:
             wheel_worker = next(name for name in archive.namelist() if name.endswith("/bin/geo-worker") or name.endswith("/bin/geo-worker.exe"))
             wheel_worker_digest = hashlib.sha256(archive.read(wheel_worker)).hexdigest()
@@ -35,6 +37,12 @@ class RuntimeTests(unittest.TestCase):
 
         launcher = staging / "bin" / ("portable-geo-spike.exe" if platform.system() == "Windows" else "portable-geo-spike")
         doctor = json.loads(subprocess.check_output([str(launcher), "doctor", "--json"], cwd=ROOT.parent, env=dict(os.environ, PYTHONPATH="/invalid", PYTHONHOME="/invalid"), text=True))
+        installed_distribution = json.loads(subprocess.check_output(
+            [str(python), "-I", "-c", "import importlib.metadata as m, json, pathlib, sys; d=m.distribution(sys.argv[1]); print(json.dumps({'name': d.metadata['Name'], 'version': d.version, 'direct_url': (pathlib.Path(d._path) / 'direct_url.json').exists()}))", wheel_name],
+            text=True,
+        ))
+        self.assertEqual(installed_distribution["version"], wheel_version)
+        self.assertFalse(installed_distribution["direct_url"])
         self.assertEqual(doctor["version"], build_manifest["version"])
         self.assertTrue(Path(doctor["python"]["executable"]).resolve().is_relative_to(runtime.resolve()))
         self.assertTrue(Path(doctor["worker"]["path"]).resolve().is_relative_to(runtime.resolve()))
