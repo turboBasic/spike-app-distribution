@@ -63,6 +63,16 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
+      - name: Prefer the MSVC linker over Git's link.exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msvcLink = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          if (-not (Test-Path (Join-Path $msvcLink 'link.exe'))) { throw "MSVC linker missing: $msvcLink" }
+          $msvcLink >> $env:GITHUB_PATH
+          $env:PATH = "$msvcLink;$env:PATH"
+          if ((Get-Command link.exe).Source -ne (Join-Path $msvcLink 'link.exe')) { throw 'MSVC linker is not first on PATH' }
+
       - name: Assert native runner before compilation
         shell: bash
         env:
@@ -106,6 +116,27 @@ jobs:
           mkdir -p "$evidence"
           : > "$evidence/timings.txt"
 
+          if [[ "$TARGET" == linux-amd64 ]]; then
+            manylinux_image=quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e
+            docker pull "$manylinux_image"
+            start=$(date +%s)
+            docker run --rm \
+              -v "$GITHUB_WORKSPACE:/project" \
+              -v "$CARGO_HOME:/cargo" \
+              -w /project \
+              -e CARGO_HOME=/cargo \
+              -e CARGO_TARGET_DIR=/project/native/target \
+              "$manylinux_image" \
+              bash -euo pipefail -c '
+                curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1
+                export PATH="$HOME/.cargo/bin:$PATH"
+                getconf GNU_LIBC_VERSION | grep -q "^glibc 2\\.28$"
+                cargo build --locked --release --manifest-path native/Cargo.toml --bin geo-worker --bin standalone-launcher
+              ' > "$evidence/native-build.log" 2>&1 || { cat "$evidence/native-build.log"; exit 1; }
+            cat "$evidence/native-build.log"
+            printf 'native-build %s\n' "$(( $(date +%s) - start ))" >> "$evidence/timings.txt"
+          fi
+
           run_logged() {
             name="$1"
             shift
@@ -122,7 +153,11 @@ jobs:
           }
 
           run_logged preflight uv run --locked --no-sync python scripts/preflight.py --target "$TARGET"
-          run_logged native-build uv run --locked --no-sync python scripts/build.py
+          if [[ "$TARGET" == linux-amd64 ]]; then
+            run_logged native-build env PREBUILT_NATIVE_WORKER=1 uv run --locked --no-sync python scripts/build.py
+          else
+            run_logged native-build uv run --locked --no-sync python scripts/build.py
+          fi
           run_logged rust-tests cargo test --locked --manifest-path native/Cargo.toml
           run_logged wheel-build uv run --locked --no-sync python scripts/wheel.py
           run_logged unit-preflight uv run --locked --no-sync python -m unittest discover -s tests -p test_preflight.py

@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -33,12 +34,22 @@ def build() -> dict[str, object]:
 
     output = ROOT / "tmp/build" / target
     output.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["cargo", "build", "--locked", "--release", "--manifest-path", str(ROOT / "native/Cargo.toml"), "--bin", "geo-worker", "--bin", "standalone-launcher"],
-        cwd=ROOT,
-        check=True,
-    )
+    prebuilt = os.environ.get("PREBUILT_NATIVE_WORKER") == "1"
+    if prebuilt and target != "linux-amd64":
+        raise RuntimeError("prebuilt native binaries are supported only on Linux")
     extension = ".exe" if platform.system() == "Windows" else ""
+    if prebuilt:
+        binaries_dir = ROOT / "native/target/release"
+        for name in ("geo-worker", "standalone-launcher"):
+            binary = binaries_dir / f"{name}{extension}"
+            if not binary.is_file() or not os.access(binary, os.X_OK):
+                raise RuntimeError(f"prebuilt Linux binary is missing or not executable: {binary}")
+    if not prebuilt:
+        subprocess.run(
+            ["cargo", "build", "--locked", "--release", "--manifest-path", str(ROOT / "native/Cargo.toml"), "--bin", "geo-worker", "--bin", "standalone-launcher"],
+            cwd=ROOT,
+            check=True,
+        )
     binaries = {}
     for name in ("geo-worker", "standalone-launcher"):
         source = ROOT / "native/target/release" / f"{name}{extension}"
