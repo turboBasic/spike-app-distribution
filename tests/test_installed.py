@@ -417,7 +417,10 @@ class InstalledTests(unittest.TestCase):
             stdout, stderr = process.communicate()
             self.fail(f"cancelled map did not exit: {stdout}{stderr}")
         self.assertNotEqual(process.returncode, 0)
-        self.assertTrue(stdout or stderr)
+        self.assertEqual(_snapshot(installation), before)
+        # Windows may terminate the launcher on CTRL_BREAK before it can emit stderr.
+        if os.name != "nt":
+            self.assertTrue(stdout or stderr, f"interrupted map exited {process.returncode} without output")
         if os.name != "nt":
             orphan_deadline = time.monotonic() + 3
             while time.monotonic() < orphan_deadline:
@@ -428,8 +431,6 @@ class InstalledTests(unittest.TestCase):
                 time.sleep(0.02)
             else:
                 self.fail(f"cancelled process group {process_group} still has processes")
-
-        self.assertEqual(_snapshot(installation), before)
 
 
 if __name__ == "__main__":
