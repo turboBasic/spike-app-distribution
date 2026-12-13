@@ -315,7 +315,10 @@ class InstalledTests(unittest.TestCase):
 
         doctor = json.loads(_run(launcher, ["doctor", "--json"], cwd, env))
         self.assertTrue(all(check["ok"] for check in doctor["checks"].values()))
-        self.assertTrue(Path(doctor["python"]["executable"]).resolve().is_relative_to(runtime.resolve()))
+        python_executable = doctor["python"]["executable"]
+        if os.name == "nt" and python_executable.startswith("\\\\?\\"):
+            python_executable = python_executable[4:]
+        self.assertTrue(Path(python_executable).resolve().is_relative_to(runtime.resolve()), python_executable)
         self.assertTrue(Path(doctor["worker"]["path"]).resolve().is_relative_to(runtime.resolve()))
         calculation = json.loads(_run(launcher, ["calculate", "--seed", "42", "--samples", "100000"], cwd, env))
         self.assertEqual(calculation["seed"], wheel_calculation["seed"])
