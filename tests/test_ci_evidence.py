@@ -31,12 +31,13 @@ class CiEvidenceTests(unittest.TestCase):
             (evidence / "uv-install" / "doctor.json").write_text(json.dumps({
                 "platform": "macOS-test-arm64", "dependencies": {"numpy": "2.5.5"},
             }))
-            (evidence / "versions.txt").write_text("uv=uv 0.13.14\n")
+            (evidence / "versions.txt").write_text("runner_label=macos-26\nuv=uv 0.13.14\n")
             (evidence / "timings.txt").write_text("build 12\n")
 
             result = collect(build, evidence)
 
         self.assertEqual(result["versions"]["uv"], "uv 0.13.14")
+        self.assertEqual(result["versions"]["runner_label"], "macos-26")
         self.assertEqual(result["versions"]["host_platform"], "macOS-test-arm64")
         self.assertEqual(result["timings_seconds"], {"build": 12})
         self.assertEqual(result["artifacts"][0]["bytes"], len(b"wheel.whl"))
