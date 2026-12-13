@@ -30,10 +30,7 @@ class CliTests(unittest.TestCase):
             (cls.worker_dir / name).chmod(0o755)
         command = "portable-geo-spike.exe" if os.name == "nt" else "portable-geo-spike"
         cls.command = cls.root / scripts / command
-        cls.env = {**os.environ, "PYTHONPATH": str(cls.root), "PYTHONNOUSERSITE": "1"}
-        if os.name == "nt":
-            cls.env.pop("PYTHONPATH", None)
-            cls.env["PYTHONPATH"] = str(package_dir.parent)
+        cls.env = {**os.environ, "PYTHONPATH": str(package_dir.parent), "PYTHONNOUSERSITE": "1"}
 
     def run_cli(self, *args):
         return subprocess.run([str(self.python), "-m", "portable_geo_spike", *args], env=self.env, text=True, capture_output=True)
