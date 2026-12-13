@@ -68,10 +68,12 @@ jobs:
         shell: pwsh
         run: |
           $msvcLink = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
-          if (-not (Test-Path (Join-Path $msvcLink 'link.exe'))) { throw "MSVC linker missing: $msvcLink" }
+          $linker = Join-Path $msvcLink 'link.exe'
+          if (-not (Test-Path $linker)) { throw "MSVC linker missing: $linker" }
           $msvcLink >> $env:GITHUB_PATH
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
           $env:PATH = "$msvcLink;$env:PATH"
-          if ((Get-Command link.exe).Source -ne (Join-Path $msvcLink 'link.exe')) { throw 'MSVC linker is not first on PATH' }
+          if ((Get-Command link.exe).Source -ne $linker) { throw 'MSVC linker is not first on PATH' }
 
       - name: Assert native runner before compilation
         shell: bash
@@ -129,7 +131,7 @@ jobs:
               "$manylinux_image" \
               bash -euo pipefail -c '
                 curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1
-                export PATH="$HOME/.cargo/bin:$PATH"
+                export PATH="$CARGO_HOME/bin:$PATH"
                 getconf GNU_LIBC_VERSION | grep -q "^glibc 2\\.28$"
                 cargo build --locked --release --manifest-path native/Cargo.toml --bin geo-worker --bin standalone-launcher
               ' > "$evidence/native-build.log" 2>&1 || { cat "$evidence/native-build.log"; exit 1; }
