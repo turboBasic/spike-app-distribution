@@ -33,6 +33,7 @@ class CliTests(unittest.TestCase):
         cls.env = {**os.environ, "PYTHONPATH": str(cls.root), "PYTHONNOUSERSITE": "1"}
         if os.name == "nt":
             cls.env.pop("PYTHONPATH", None)
+            cls.env["PYTHONPATH"] = str(package_dir.parent)
 
     def run_cli(self, *args):
         return subprocess.run([str(self.python), "-m", "portable_geo_spike", *args], env=self.env, text=True, capture_output=True)
