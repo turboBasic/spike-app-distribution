@@ -270,8 +270,13 @@ jobs:
           uv pip download --only-binary=:all: --index-url https://pypi.org/simple \
             --dest "$root/dependencies" --requirement "$root/requirements.txt"
           uv venv --python 3.13 "$root/venv"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python_path="$root/venv/Scripts/python.exe"
+          else
+            python_path="$root/venv/bin/python"
+          fi
           uv pip install --offline --no-index --find-links "$root/dependencies" \
-            --python "$root/venv" "$root/wheel/$WHEEL_FILENAME"
+            --python "$python_path" "$root/wheel/$WHEEL_FILENAME"
 
       - name: Run installed CLI checks and record map hashes
         env:
@@ -290,7 +295,20 @@ jobs:
           "$cli" doctor --json > "$root/doctor.json" 2>&1
           "$cli" calculate --seed 42 --samples 100000 > "$root/calculate.txt" 2>&1
           "$cli" map --seed 42 --output-dir "$root/map" > "$root/map.txt" 2>&1
-          sha256sum "$root"/map/* > "$root/map-sha256sums.txt"
+          python - "$root/map" > "$root/map-sha256sums.json" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          files = sorted(Path(sys.argv[1]).iterdir())
+          hashes = {
+              path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+              for path in files
+              if path.is_file()
+          }
+          print(json.dumps(hashes, indent=2, sort_keys=True))
+          PY
 
       - name: Retain native TestPyPI installation evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
