@@ -51,3 +51,101 @@ Use the wheel filename and target from the manifest on macOS and Windows. Run th
 Never rebuild to recover an upload. For a GitHub Release, download existing assets with `gh release download vX.Y.Z`, compare each SHA-256 with that version’s `SHA256SUMS`, and upload only missing filenames with `gh release upload vX.Y.Z <missing-files...>`. If any existing asset’s bytes differ, stop and prepare a new version. PyPI and TestPyPI do not support replacing a published file: compare each file’s JSON API `digests.sha256` with the aggregate manifest, retry only filenames absent from the index, and require a new version if any published digest differs. Keep the aggregate bundle and logs for the release record.
 
 The production and TestPyPI workflows verify the aggregate bundle before selecting wheels. They publish the artifacts made by the native matrix; they do not rebuild. A manual workflow dispatch is for a build-only rehearsal and cannot publish.
+
+## Build locally
+
+From a native macOS ARM64, Ubuntu AMD64 or Windows AMD64 host with the pinned mise tools installed:
+
+```sh
+mise install
+uv sync --locked --no-install-project --no-build --group ci
+uv run --locked --no-sync python scripts/preflight.py --target darwin-arm64
+uv run --locked --no-sync python scripts/build.py
+cargo test --locked --manifest-path native/Cargo.toml
+uv run --locked --no-sync python scripts/wheel.py
+uv run --locked --no-sync python scripts/package.py
+```
+
+Set `--target` to `linux-amd64` or `windows-amd64` on those hosts. Preflight verifies the pinned PBS runtime and installs locked dependencies before the build. Outputs are under `tmp/build/<target>/`. Do not reuse one target’s output for another.
+
+## Install a standalone archive
+
+Download all assets from the same GitHub Release into one directory, so every entry in `SHA256SUMS` is present. Check the hashes before extracting, then run the public launcher directly:
+
+```sh
+sha256sum --check SHA256SUMS
+mkdir portable-geo-spike
+tar -xzf portable-geo-spike-0.1.0-linux-amd64.tar.gz -C portable-geo-spike
+portable-geo-spike/portable-geo-spike-0.1.0-linux-amd64/bin/portable-geo-spike --version
+```
+
+On macOS, use `shasum -a 256 -c SHA256SUMS` and the `darwin-arm64.tar.gz` archive. On Windows, verify with `Get-FileHash <archive> -Algorithm SHA256` against the matching entry in `SHA256SUMS`, extract the `windows-amd64.zip` file with Explorer or `Expand-Archive`, then run `portable-geo-spike-0.1.0-windows-amd64\bin\portable-geo-spike.exe --version` in PowerShell. Replace `0.1.0` with the release version. The archive has one versioned root directory and needs no external Python or project dependencies.
+
+To put the launcher on `PATH`, add the extracted archive’s `bin` directory to your user PATH. Keep the adjacent `runtime` directory in place; the launcher resolves it relative to its own location. Remove that PATH entry before deleting the extracted directory.
+
+## Install with uv
+
+Install the platform wheel from PyPI, then run it from any directory:
+
+```sh
+uv tool install --python 3.13 portable-geo-spike
+portable-geo-spike --version
+portable-geo-spike doctor --json
+portable-geo-spike calculate --seed 42 --samples 100000
+portable-geo-spike map --seed 42 --output-dir "$PWD/map output"
+```
+
+Upgrade after a new version is published with `uv tool upgrade portable-geo-spike`. Remove it with `uv tool uninstall portable-geo-spike`. To test a release wheel without publishing, pass its local wheel path to `uv tool install --python 3.13 <wheel-path>`; use a temporary `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` when checking an isolated install.
+
+## Install with mise from a GitHub Release
+
+In a project's `.mise.toml`, replace `OWNER/REPOSITORY` with the actual GitHub owner and repository, then set the release version. The names below match the archives produced by this project:
+
+```toml
+[tools."github:OWNER/REPOSITORY"]
+version = "0.1.0"
+strip_components = 1
+bin_path = "bin"
+
+[tools."github:OWNER/REPOSITORY".platforms]
+macos-arm64 = { asset_pattern = "portable-geo-spike-{{ version }}-darwin-arm64.tar.gz" }
+linux-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-linux-amd64.tar.gz" }
+windows-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-windows-amd64.zip" }
+```
+
+Then run `mise install` and `mise exec -- portable-geo-spike --version`. To use a newer release, update the pinned version and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names. Confirm this configuration against a real release before relying on it; asset selection, extraction, map execution and upgrade across two versions are still unverified.
+
+## Run offline under WSL2
+
+Use Ubuntu on WSL2 with an AMD64 Windows host. Download all assets from the same release inside WSL, then check, extract and run from a path containing spaces:
+
+```sh
+sha256sum --check SHA256SUMS
+mkdir -p "$HOME/portable geo test"
+tar -xzf portable-geo-spike-0.1.0-linux-amd64.tar.gz -C "$HOME/portable geo test"
+APP="$HOME/portable geo test/portable-geo-spike-0.1.0-linux-amd64/bin/portable-geo-spike"
+mkdir -p "$HOME/portable geo outputs" "$HOME/portable geo cache"
+env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 \
+  XDG_CACHE_HOME="$HOME/portable geo cache" \
+  "$APP" doctor --json
+env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 \
+  "$APP" calculate --seed 42 --samples 100000
+env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 \
+  "$APP" map --seed 42 --output-dir "$HOME/portable geo outputs/map"
+ls -l "$HOME/portable geo outputs/map"
+file "$HOME/portable geo outputs/map"/*
+```
+
+Keep the launcher and its `runtime` directory together. `doctor --json` should report passing worker and geospatial checks; the map output directory should contain `elevation.tif`, `elevation-map.png` and `metadata.json`. Record the WSL distribution/version, kernel, host CPU, archive SHA-256, command output and file sizes as independent evidence.
+
+## Troubleshooting
+
+- The standalone archives include CPython and native dependencies. Check that you selected the matching OS and CPU archive and did not move `bin/` away from `runtime/`.
+- The Linux wheel targets the pinned manylinux baseline. On an older distribution, inspect its glibc version and use the standalone archive if that baseline is unavailable.
+- On macOS, Gatekeeper may warn because these spike artifacts are unsigned and not notarized. Only continue if the release and checksum match the trusted project release. The project does not remove quarantine attributes for you.
+- Windows SmartScreen may warn because the executable is unsigned. Verify the release checksum and source before choosing “Run anyway”; no signing identity is configured.
+- `doctor --json` reports native dependency checks. Preserve its output and the command’s stderr when a check fails; do not copy system GDAL, PROJ or GEOS libraries into the packaged runtime.
+
+## Validation status
+
+Real-release mise installation, correct asset selection, intact runtime, public launcher, map generation and pin/upgrade using two published versions: **NOT RUN**. Independent WSL2 Ubuntu AMD64 checksum, offline doctor/calculate/map and output inspection: **NOT RUN**. These checks require a published release and an independent Windows/WSL host. Follow the reproduction steps above and record the logs and hashes in `docs/spike-results.md` before making compatibility claims.
