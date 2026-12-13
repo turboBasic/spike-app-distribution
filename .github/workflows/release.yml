@@ -352,7 +352,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - name: Fetch source run records
         env:
           GH_TOKEN: ${{ github.token }}
@@ -373,7 +372,7 @@ jobs:
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           TAG: ${{ inputs.source_tag }}
         run: >-
-          uv run --locked --no-sync python scripts/publish_pypi.py validate-smoke-source
+          python scripts/publish_pypi.py validate-smoke-source
           --repository "$REPOSITORY" --source-run-id "$SOURCE_RUN_ID" --tag "$TAG"
           --run "$RUNNER_TEMP/source-run.json" --workflow "$RUNNER_TEMP/source-workflow.json"
           --artifacts "$RUNNER_TEMP/source-artifacts.json" --jobs "$RUNNER_TEMP/source-jobs.json"
