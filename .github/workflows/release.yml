@@ -421,7 +421,7 @@ jobs:
           TAG: ${{ inputs.source_tag }}
         run: |
           set -euo pipefail
-          sha256sum --check tmp/release-bundle/SHA256SUMS
+          (cd tmp/release-bundle && sha256sum --check SHA256SUMS)
           uv run --locked --no-sync python scripts/publish_pypi.py validate-bundle --bundle-dir tmp/release-bundle --tag "$TAG" --wheel-dir tmp/verified-wheels
           uv run --locked --no-sync python scripts/publish_pypi.py wheel-info --manifest tmp/release-bundle/build-manifest.json --target "$TARGET" --output "$GITHUB_OUTPUT"
       - name: Download and verify already-published TestPyPI wheel
