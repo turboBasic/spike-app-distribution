@@ -15,6 +15,12 @@ from pathlib import Path
 TAG_PATTERN = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 RELEASE_WORKFLOW = ".github/workflows/release.yml"
+REQUIRED_SOURCE_JOBS = (
+    "TestPyPI wheel publisher",
+    "TestPyPI install smoke (darwin-arm64)",
+    "TestPyPI install smoke (linux-amd64)",
+    "TestPyPI install smoke (windows-amd64)",
+)
 TARGETS = {
     "darwin-arm64": "macosx_13_0_arm64",
     "linux-amd64": "manylinux_2_28_x86_64",
@@ -37,9 +43,11 @@ def validate_source(
     source_run_id: int,
     tag: str,
     dispatch_ref: str,
+    dispatch_sha: str,
     run: dict[str, object],
     workflow: dict[str, object],
     artifact_response: dict[str, object],
+    jobs_response: dict[str, object],
 ) -> tuple[str, str]:
     match = TAG_PATTERN.fullmatch(tag)
     if not match:
@@ -59,6 +67,16 @@ def validate_source(
     head_sha = run.get("head_sha")
     if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40,64}", head_sha):
         raise ValueError("source run is missing a valid commit SHA")
+    if dispatch_sha != head_sha:
+        raise ValueError("dispatch tag does not resolve to the source run commit SHA")
+
+    jobs = jobs_response.get("jobs")
+    if not isinstance(jobs, list):
+        raise ValueError("source run job list is invalid")
+    for expected_name in REQUIRED_SOURCE_JOBS:
+        matches = [job for job in jobs if isinstance(job, dict) and job.get("name") == expected_name]
+        if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
+            raise ValueError(f"source run job did not succeed: {expected_name}")
 
     expected_name = f"portable-python-release-{tag}-{head_sha}"
     artifacts = artifact_response.get("artifacts")
@@ -257,9 +275,11 @@ def _validate_source_command(args: argparse.Namespace) -> int:
             args.source_run_id,
             args.tag,
             args.dispatch_ref,
+            args.dispatch_sha,
             _read_json(args.run),
             _read_json(args.workflow),
             _read_json(args.artifacts),
+            _read_json(args.jobs),
         )
     except (OSError, ValueError) as error:
         print(f"source validation failed: {error}", file=sys.stderr)
@@ -326,9 +346,11 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--source-run-id", type=int, required=True)
     source.add_argument("--tag", required=True)
     source.add_argument("--dispatch-ref", required=True)
+    source.add_argument("--dispatch-sha", required=True)
     source.add_argument("--run", type=Path, required=True)
     source.add_argument("--workflow", type=Path, required=True)
     source.add_argument("--artifacts", type=Path, required=True)
+    source.add_argument("--jobs", type=Path, required=True)
     source.add_argument("--output", type=Path)
     source.set_defaults(handler=_validate_source_command)
     bundle = commands.add_parser("validate-bundle")

@@ -47,6 +47,7 @@ jobs:
           workflow_id=$(jq -er '.workflow_id' "$RUNNER_TEMP/source-run.json")
           gh api "repos/$REPOSITORY/actions/workflows/$workflow_id" > "$RUNNER_TEMP/source-workflow.json"
           gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/source-artifacts.json"
+          gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/source-jobs.json"
 
       - name: Validate source run identity
         id: source
@@ -55,15 +56,18 @@ jobs:
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           TAG: ${{ inputs.tag }}
           DISPATCH_REF: ${{ github.ref }}
+          DISPATCH_SHA: ${{ github.sha }}
         run: >-
           python scripts/publish_pypi.py validate-source
           --repository "$REPOSITORY"
           --source-run-id "$SOURCE_RUN_ID"
           --tag "$TAG"
           --dispatch-ref "$DISPATCH_REF"
+          --dispatch-sha "$DISPATCH_SHA"
           --run "$RUNNER_TEMP/source-run.json"
           --workflow "$RUNNER_TEMP/source-workflow.json"
           --artifacts "$RUNNER_TEMP/source-artifacts.json"
+          --jobs "$RUNNER_TEMP/source-jobs.json"
           --output "$GITHUB_OUTPUT"
 
       - name: Download selected aggregate from the successful release run

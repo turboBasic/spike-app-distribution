@@ -7,6 +7,7 @@ from pathlib import Path
 
 from scripts.publish_pypi import (
     TARGETS,
+    REQUIRED_SOURCE_JOBS,
     expected_wheels,
     prepare_missing_wheels,
     select_target_wheel,
@@ -36,12 +37,18 @@ def _source_records():
     }
     workflow = {"id": 7, "path": ".github/workflows/release.yml"}
     artifact = {"name": f"portable-python-release-{TAG}-{HEAD_SHA}", "expired": False}
-    return run, workflow, {"artifacts": [artifact]}
+    jobs = {
+        "jobs": [
+            {"name": name, "status": "completed", "conclusion": "success"}
+            for name in REQUIRED_SOURCE_JOBS
+        ],
+    }
+    return run, workflow, {"artifacts": [artifact]}, jobs
 
 
 class PublishPypiSourceTests(unittest.TestCase):
     def test_accepts_successful_testpypi_release_run(self):
-        result = validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", *_source_records())
+        result = validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", HEAD_SHA, *_source_records())
         self.assertEqual(result, (f"portable-python-release-{TAG}-{HEAD_SHA}", HEAD_SHA))
 
     def test_rejects_wrong_source_identity(self):
@@ -54,17 +61,25 @@ class PublishPypiSourceTests(unittest.TestCase):
             ("tag", lambda data: data[0].update(head_branch="v0.2.1")),
             ("artifact name", lambda data: data[2]["artifacts"][0].update(name="unexpected-artifact")),
             ("expired artifact", lambda data: data[2]["artifacts"][0].update(expired=True)),
+            ("publisher skipped", lambda data: data[3]["jobs"][0].update(conclusion="skipped")),
+            ("smoke failed", lambda data: data[3]["jobs"][1].update(conclusion="failure")),
+            ("smoke incomplete", lambda data: data[3]["jobs"][2].update(status="in_progress")),
+            ("smoke missing", lambda data: data[3]["jobs"].pop()),
         )
         for label, mutate in mutations:
             with self.subTest(label=label):
                 records = copy.deepcopy(_source_records())
                 mutate(records)
                 with self.assertRaises(ValueError):
-                    validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", *records)
+                    validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", HEAD_SHA, *records)
 
     def test_rejects_dispatch_from_a_different_ref(self):
         with self.assertRaises(ValueError):
-            validate_source(REPOSITORY, RUN_ID, TAG, "refs/heads/main", *_source_records())
+            validate_source(REPOSITORY, RUN_ID, TAG, "refs/heads/main", HEAD_SHA, *_source_records())
+
+    def test_rejects_dispatch_when_version_tag_moved_to_another_commit(self):
+        with self.assertRaisesRegex(ValueError, "source run commit SHA"):
+            validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", "b" * 40, *_source_records())
 
 
 class PublishPypiBundleTests(unittest.TestCase):
