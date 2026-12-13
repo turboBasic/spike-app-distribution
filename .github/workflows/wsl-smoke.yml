@@ -130,7 +130,7 @@ jobs:
           relocated="$HOME/relocated geo test/bin/portable-geo-spike"
           env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$relocated" doctor --json
           stat -c '%n %s bytes' "$HOME/portable geo outputs/map/"*
-          '@ | Set-Content -Path $scriptPath -Encoding utf8
+          '@ | Set-Content -Path $scriptPath -Encoding utf8NoBOM; (Get-Content -Raw $scriptPath).Replace("`r`n", "`n") | Set-Content -Path $scriptPath -Encoding utf8NoBOM -NoNewline
           $scriptLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $scriptPath).Trim()
           $archiveLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $archive.FullName).Trim()
           & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $scriptLinux $archiveLinux $actual 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append

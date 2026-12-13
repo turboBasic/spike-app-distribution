@@ -1,0 +1,106 @@
+name: mise GitHub release smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published release version without the v prefix
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mise-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runs-on: ubuntu-24.04
+            platform: linux-x64
+            asset: linux-amd64
+          - runs-on: macos-15
+            platform: macos-arm64
+            asset: darwin-arm64
+          - runs-on: windows-2025
+            platform: windows-x64
+            asset: windows-amd64
+    runs-on: ${{ matrix.runs-on }}
+    env:
+      VERSION: ${{ inputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+      ASSET: ${{ matrix.asset }}
+      REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create isolated README mise config
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          MISE_CONFIG_FILE: ${{ runner.temp }}/mise.toml
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          Path(os.environ["MISE_CONFIG_FILE"]).write_text(f'''[tools."github:{os.environ["REPOSITORY"]}"]
+          version = "{os.environ["VERSION"]}"
+          strip_components = 1
+          bin_path = "bin"
+
+          [tools."github:{os.environ["REPOSITORY"]}".platforms]
+          macos-arm64 = {{ asset_pattern = "portable-geo-spike-{{{{ version }}}}-darwin-arm64.tar.gz" }}
+          linux-x64 = {{ asset_pattern = "portable-geo-spike-{{{{ version }}}}-linux-amd64.tar.gz" }}
+          windows-x64 = {{ asset_pattern = "portable-geo-spike-{{{{ version }}}}-windows-amd64.zip" }}
+          ''')
+          PY
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        env:
+          MISE_CONFIG_FILE: ${{ runner.temp }}/mise.toml
+        with:
+          working_directory: ${{ runner.temp }}
+
+      - name: Install published release and run README checks
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          MISE_CONFIG_FILE: ${{ runner.temp }}/mise.toml
+        run: |
+          set -o pipefail
+          evidence="$RUNNER_TEMP/evidence.txt"
+          asset="portable-geo-spike-$VERSION-$ASSET"
+          { echo "version=$VERSION"; echo "runner=$RUNNER_OS image=$ImageOS image_version=$ImageVersion"; echo "platform=$PLATFORM"; } > "$evidence"
+          mise install --verbose 2>&1 | tee "$RUNNER_TEMP/install.log"
+          grep -F "$asset" "$RUNNER_TEMP/install.log" >> "$evidence"
+          launcher="$(mise which portable-geo-spike)"
+          test -f "$launcher"
+          echo "launcher=$launcher" >> "$evidence"
+          mise exec -- portable-geo-spike --version 2>&1 | tee -a "$evidence"
+          mise exec -- portable-geo-spike doctor --json 2>&1 | tee -a "$evidence"
+          mise exec -- portable-geo-spike calculate --seed 42 --samples 100000 2>&1 | tee -a "$evidence"
+          map="$RUNNER_TEMP/map output"
+          mise exec -- portable-geo-spike map --seed 42 --output-dir "$map" 2>&1 | tee -a "$evidence"
+          python - "$map" >> "$evidence" <<'PY'
+          import hashlib, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          names = ("elevation.tif", "elevation-map.png", "metadata.json")
+          for name in names:
+              path = root / name
+              if not path.is_file():
+                  raise SystemExit(f"missing map output: {name}")
+              data = path.read_bytes()
+              print(f"{name} size={len(data)} sha256={hashlib.sha256(data).hexdigest()}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mise-github-${{ matrix.runs-on }}-${{ inputs.version }}
+          path: ${{ runner.temp }}/evidence.txt
+          if-no-files-found: ignore
