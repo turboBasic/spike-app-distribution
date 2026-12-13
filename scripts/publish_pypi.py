@@ -21,26 +21,11 @@ REQUIRED_SOURCE_JOBS = (
     "TestPyPI install smoke (linux-amd64)",
     "TestPyPI install smoke (windows-amd64)",
 )
-REQUIRED_SMOKE_SOURCE_JOBS = (
-    "validate-version",
-    "aggregate",
-    "TestPyPI wheel publisher",
-)
-RECOVERY_RUN_ID = 49162510420
-RECOVERY_TAG = "v0.3.0"
-REQUIRED_NATIVE_JOBS = (
-    "native-builds / linux-amd64",
-    "native-builds / darwin-arm64",
-    "native-builds / darwin-arm64",
-    "native-builds / windows-amd64",
-    "native-builds / windows-amd64",
-)
 TARGETS = {
     "darwin-arm64": "macosx_13_0_arm64",
     "linux-amd64": "manylinux_2_28_x86_64",
     "windows-amd64": "win_amd64",
 }
-REQUIRED_SMOKE_JOBS = tuple(f"TestPyPI install smoke ({target})" for target in TARGETS)
 
 
 def _read_json(path: Path) -> dict[str, object]:
@@ -78,7 +63,7 @@ def validate_source(
     if run.get("event") != "push" or run.get("head_branch") != tag:
         raise ValueError("source run was not a push for the requested tag")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
-        raise ValueError("source release run did not conclude successfully")
+        raise ValueError("source release run did not complete successfully")
     head_sha = run.get("head_sha")
     if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40,64}", head_sha):
         raise ValueError("source run is missing a valid commit SHA")
@@ -93,63 +78,6 @@ def validate_source(
         if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
             raise ValueError(f"source run job did not succeed: {expected_name}")
 
-    expected_name = f"portable-python-release-{tag}-{head_sha}"
-    artifacts = artifact_response.get("artifacts")
-    if not isinstance(artifacts, list):
-        raise ValueError("source run artifact list is invalid")
-    matches = [artifact for artifact in artifacts if isinstance(artifact, dict) and artifact.get("name") == expected_name]
-    if len(matches) != 1 or matches[0].get("expired") is not False:
-        raise ValueError(f"source run must contain one unexpired {expected_name} artifact")
-    return expected_name, head_sha
-
-
-def validate_smoke_source(repository, source_run_id, tag, run, workflow, artifact_response, jobs_response):
-    if source_run_id != RECOVERY_RUN_ID or tag != RECOVERY_TAG:
-        raise ValueError(f"smoke recovery is restricted to run {RECOVERY_RUN_ID} and tag {RECOVERY_TAG}")
-    if not TAG_PATTERN.fullmatch(tag):
-        raise ValueError(f"tag must be strict vX.Y.Z: {tag}")
-    if run.get("id") != source_run_id or run.get("repository", {}).get("full_name") != repository:
-        raise ValueError("source run belongs to a different repository or run ID")
-    if run.get("workflow_id") != workflow.get("id") or workflow.get("path") != RELEASE_WORKFLOW:
-        raise ValueError("source run did not use release.yml")
-    if run.get("event") != "push" or run.get("head_branch") != tag:
-        raise ValueError("source run was not a push for the requested tag")
-    if run.get("status") != "completed" or run.get("conclusion") not in {"success", "failure"}:
-        raise ValueError("source release run did not complete successfully or with smoke-only failures")
-    head_sha = run.get("head_sha")
-    if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40,64}", head_sha):
-        raise ValueError("source run is missing a valid commit SHA")
-    jobs = jobs_response.get("jobs")
-    if not isinstance(jobs, list):
-        raise ValueError("source run job list is invalid")
-    for expected_name in REQUIRED_SMOKE_SOURCE_JOBS:
-        matches = [job for job in jobs if isinstance(job, dict) and job.get("name") == expected_name]
-        if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
-            raise ValueError(f"source run job did not succeed: {expected_name}")
-    native = [job for job in jobs if isinstance(job, dict) and job.get("name", "").startswith("native-builds / ")]
-    if sorted(job.get("name") for job in native) != sorted(REQUIRED_NATIVE_JOBS) or any(
-        job.get("status") != "completed" or job.get("conclusion") != "success" for job in native
-    ):
-        raise ValueError("source run must contain the five successful native-builds jobs from the source run")
-    smoke = [job for job in jobs if isinstance(job, dict) and job.get("name", "").startswith("TestPyPI install smoke (")]
-    if sorted(job.get("name") for job in smoke) != sorted(REQUIRED_SMOKE_JOBS) or any(
-        job.get("status") != "completed" or job.get("conclusion") not in {"success", "failure"} for job in smoke
-    ):
-        raise ValueError("source run must contain three completed TestPyPI smoke jobs")
-    failed = [job for job in jobs if isinstance(job, dict) and job.get("conclusion") == "failure"]
-    smoke_failed = any(job.get("conclusion") == "failure" for job in smoke)
-    if any(job not in smoke for job in failed) or (run.get("conclusion") == "failure") != smoke_failed:
-        raise ValueError("source run conclusion must match failures limited to TestPyPI smoke jobs")
-    if any(
-        job not in smoke and (
-            job.get("status") != "completed"
-            or job.get("conclusion") != "success"
-            and not (job.get("name") == "publish-github-release" and job.get("conclusion") == "skipped")
-        )
-        for job in jobs
-        if isinstance(job, dict)
-    ):
-        raise ValueError("non-smoke source jobs must succeed; only GitHub Release may be skipped")
     expected_name = f"portable-python-release-{tag}-{head_sha}"
     artifacts = artifact_response.get("artifacts")
     if not isinstance(artifacts, list):
@@ -363,19 +291,6 @@ def _validate_source_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def _validate_smoke_source_command(args: argparse.Namespace) -> int:
-    try:
-        artifact_name, head_sha = validate_smoke_source(
-            args.repository, args.source_run_id, args.tag, _read_json(args.run),
-            _read_json(args.workflow), _read_json(args.artifacts), _read_json(args.jobs),
-        )
-    except (OSError, ValueError) as error:
-        print(f"source validation failed: {error}", file=sys.stderr)
-        return 1
-    args.output.write_text(f"artifact_name={artifact_name}\nhead_sha={head_sha}\n")
-    return 0
-
-
 def _validate_bundle_command(args: argparse.Namespace) -> int:
     try:
         wheels = validate_bundle(args.bundle_dir, args.tag, args.wheel_dir)
@@ -438,14 +353,6 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--jobs", type=Path, required=True)
     source.add_argument("--output", type=Path)
     source.set_defaults(handler=_validate_source_command)
-    smoke_source = commands.add_parser("validate-smoke-source")
-    smoke_source.add_argument("--repository", required=True)
-    smoke_source.add_argument("--source-run-id", type=int, required=True)
-    smoke_source.add_argument("--tag", required=True)
-    for name in ("run", "workflow", "artifacts", "jobs"):
-        smoke_source.add_argument(f"--{name}", type=Path, required=True)
-    smoke_source.add_argument("--output", type=Path, required=True)
-    smoke_source.set_defaults(handler=_validate_smoke_source_command)
     bundle = commands.add_parser("validate-bundle")
     bundle.add_argument("--bundle-dir", type=Path, required=True)
     bundle.add_argument("--tag", required=True)

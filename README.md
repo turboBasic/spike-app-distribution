@@ -24,15 +24,13 @@ After the TestPyPI publisher and environment are configured, set only `ENABLE_TE
 
 After a successful TestPyPI upload, `testpypi-install-smoke` runs on macOS ARM64 (`darwin-arm64`), Ubuntu AMD64 (`linux-amd64`) and Windows AMD64 (`windows-amd64`). Each runner downloads its target wheel from TestPyPI, verifies the exact manifest filename and digest, resolves locked runtime dependencies from production PyPI, then installs offline. It runs `--version`, `doctor --json`, `calculate --seed 42 --samples 100000` and `map --seed 42 --output-dir ...`. The `testpypi-smoke-<target>-<commit-sha>` run artifacts retain the wheel record, runtime version, command output and generated map hashes. A successful upload alone does not establish an installation pass.
 
-If the publisher succeeded but a smoke leg failed, use the manual smoke-recovery mode in `release.yml` only for the existing source run and tag. It validates the source run, downloads that run's exact aggregate artifact by run ID, verifies its checksums, fetches the already-published TestPyPI wheel and compares its digest with the source manifest, downloads hash-locked dependencies from production PyPI, then installs offline. It skips source builds, aggregation and publishers; it does not republish or rebuild.
-
 The v0.3.0 TestPyPI rehearsal passed for all three targets in [recovery run 49166329400](https://github.com/turboBasic/spike-app-distribution/actions/runs/49166329400), using source run [49162510420](https://github.com/turboBasic/spike-app-distribution/actions/runs/49162510420). See [spike results](docs/spike-results.md#testpypi-v030-rehearsal-and-recovery) for wheel and map hashes, remediation history and retained evidence. Twine warned for each upload that `long_description_content_type` was missing (defaulting to `text/x-rst`) and `long_description` was missing; publication and installs succeeded.
 
 The aggregate `build-manifest.json` records the release `tag`, `version`, `distribution`, and each target’s wheel and archive filenames and SHA-256 values under `targets.<target>.artifacts`. The wheel targets are `darwin-arm64`, `linux-amd64` and `windows-amd64`. Keep the aggregate from the source run; do not rebuild during rehearsal or promotion.
 
 ### Manual production PyPI promotion
 
-Only after reviewing the TestPyPI run and its three native install records, enable `ENABLE_PYPI_PUBLISH=true` for the promotion window. Dispatch the separate publisher at the same exact version tag, passing the successful `release.yml` run ID and matching tag:
+Only after reviewing the TestPyPI source run and all three native install records, enable `ENABLE_PYPI_PUBLISH=true` for the promotion window. Dispatch the separate publisher at the same exact version tag, passing the source `release.yml` run ID and matching tag. The source run and all required jobs, including the three native install smoke jobs, must succeed.
 
 ```sh
 TAG=vX.Y.Z
@@ -41,7 +39,9 @@ gh workflow run publish-pypi.yml --ref "$TAG" \
   -f source_run_id="$SOURCE_RUN_ID" -f tag="$TAG"
 ```
 
-The workflow requires the dispatch ref to equal `refs/tags/<tag>`. Through GitHub’s API it checks the source run’s repository, workflow path, push event, conclusion, tag and aggregate artifact name. It downloads that run’s `portable-python-release-<tag>-<commit-sha>` artifact, runs `sha256sum --check`, validates the manifest tag/version and exact three-wheel set, then queries PyPI and publishes only missing, digest-matching wheels after the `pypi` environment gate. It does not rebuild or import project code from the artifact. Leave `ENABLE_PYPI_PUBLISH` absent or `false` outside the promotion window.
+The workflow requires the dispatch ref to equal `refs/tags/<tag>`. Through GitHub’s API it checks source identity, successful conclusion, required jobs and the exact aggregate artifact. It downloads that source run’s `portable-python-release-<tag>-<commit-sha>` artifact, checks all bundle hashes and the exact three-wheel set, then queries PyPI and publishes only missing, digest-matching wheels after the `pypi` environment gate. After publishing, a read-only three-platform matrix downloads those exact PyPI wheels, verifies their hashes against the source manifest, installs locked dependencies offline and records CLI/map evidence. The workflow does not rebuild or import project code from the artifact. Leave `ENABLE_PYPI_PUBLISH` absent or `false` outside the promotion window.
+
+Candidate `v0.3.1` returned 404 from both PyPI and TestPyPI version endpoints. Prepare and review this tag’s workflow revision with the code; do not publish `v0.3.0`.
 
 ### Partial release recovery
 
@@ -102,7 +102,7 @@ In a project's `.mise.toml`, pin the GitHub release and use the archive names pr
 
 ```toml
 [tools."github:turboBasic/spike-app-distribution"]
-version = "0.3.0"
+version = "0.3.1"
 strip_components = 1
 bin_path = "bin"
 
@@ -112,7 +112,7 @@ linux-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-linux-amd64.tar.
 windows-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-windows-amd64.zip" }
 ```
 
-Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgrade from `0.1.0`, update the pinned version to `0.3.0` and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names; the mise GitHub release smoke workflow exercises these patterns and the `0.1.0` to `0.2.0` upgrade on native Linux AMD64, macOS ARM64 and Windows AMD64 runners.
+Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgrade from `0.1.0`, update the pinned version to `0.3.1` and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names; the mise GitHub release smoke workflow exercises these patterns and the `0.1.0` to `0.2.0` upgrade on native Linux AMD64, macOS ARM64 and Windows AMD64 runners.
 
 ## Run offline under WSL2
 

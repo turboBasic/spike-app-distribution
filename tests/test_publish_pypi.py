@@ -8,11 +8,6 @@ from pathlib import Path
 from scripts.publish_pypi import (
     TARGETS,
     REQUIRED_SOURCE_JOBS,
-    REQUIRED_NATIVE_JOBS,
-    REQUIRED_SMOKE_JOBS,
-    RECOVERY_RUN_ID,
-    RECOVERY_TAG,
-    validate_smoke_source,
     expected_wheels,
     prepare_missing_wheels,
     select_target_wheel,
@@ -22,8 +17,8 @@ from scripts.publish_pypi import (
 )
 
 
-TAG = "v0.3.0"
-VERSION = "0.3.0"
+TAG = "v0.3.1"
+VERSION = "0.3.1"
 REPOSITORY = "turboBasic/spike-app-distribution"
 RUN_ID = 1234
 HEAD_SHA = "a" * 40
@@ -86,145 +81,6 @@ class PublishPypiSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source run commit SHA"):
             validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", "b" * 40, *_source_records())
 
-    def test_accepts_completed_smoke_only_failure_source(self):
-        records = list(_source_records())
-        records[0]["conclusion"] = "failure"
-        records[3]["jobs"] = [
-            {"name": name, "status": "completed", "conclusion": "success"}
-            for name in ("validate-version", "aggregate", "TestPyPI wheel publisher")
-        ] + [
-            {"name": name, "status": "completed", "conclusion": "success"}
-            for name in REQUIRED_NATIVE_JOBS
-        ] + [
-            {"name": f"TestPyPI install smoke ({target})", "status": "completed", "conclusion": "failure" if target == "linux-amd64" else "success"}
-            for target in ("darwin-arm64", "linux-amd64", "windows-amd64")
-        ]
-        records[0]["id"] = RECOVERY_RUN_ID
-        result = validate_smoke_source(REPOSITORY, RECOVERY_RUN_ID, RECOVERY_TAG, *records)
-        self.assertEqual(result, (f"portable-python-release-{TAG}-{HEAD_SHA}", HEAD_SHA))
-
-    def test_rejects_non_smoke_failure_and_missing_native_job(self):
-        for label in ("other failure", "missing native"):
-            with self.subTest(label=label):
-                records = list(_source_records())
-                records[3]["jobs"] = [
-                    {"name": name, "status": "completed", "conclusion": "success"}
-                    for name in ("validate-version", "aggregate", "TestPyPI wheel publisher")
-                ] + [
-                    {"name": name, "status": "completed", "conclusion": "success"}
-                    for name in (REQUIRED_NATIVE_JOBS[:4] if label == "missing native" else REQUIRED_NATIVE_JOBS)
-                ] + [
-                    {"name": f"TestPyPI install smoke ({target})", "status": "completed", "conclusion": "failure" if target == "linux-amd64" else "success"}
-                    for target in ("darwin-arm64", "linux-amd64", "windows-amd64")
-                ]
-                if label == "other failure":
-                    records[3]["jobs"].append({"name": "aggregate", "status": "completed", "conclusion": "failure"})
-                records[0]["conclusion"] = "failure"
-                records[0]["id"] = RECOVERY_RUN_ID
-                if label == "other failure":
-                    records[3]["jobs"].append({"name": "unrelated job", "status": "completed", "conclusion": "failure"})
-                with self.assertRaises(ValueError):
-                    validate_smoke_source(REPOSITORY, RECOVERY_RUN_ID, RECOVERY_TAG, *records)
-
-    def test_smoke_recovery_rejects_a_different_run_id(self):
-        with self.assertRaisesRegex(ValueError, "restricted to run"):
-            validate_smoke_source(REPOSITORY, RUN_ID, RECOVERY_TAG, *_source_records())
-
-    def test_smoke_recovery_rejects_a_different_tag(self):
-        records = list(_source_records())
-        records[0]["id"] = RECOVERY_RUN_ID
-        with self.assertRaisesRegex(ValueError, "restricted to run"):
-            validate_smoke_source(REPOSITORY, RECOVERY_RUN_ID, "v0.3.1", *records)
-
-    def test_smoke_recovery_rejects_duplicate_native_entry(self):
-        records = list(_source_records())
-        records[0].update(id=RECOVERY_RUN_ID, conclusion="failure")
-        records[3]["jobs"] = [
-            {"name": name, "status": "completed", "conclusion": "success"}
-            for name in ("validate-version", "aggregate", "TestPyPI wheel publisher")
-        ] + [
-            {"name": name, "status": "completed", "conclusion": "success"}
-            for name in (*REQUIRED_NATIVE_JOBS[:-1], REQUIRED_NATIVE_JOBS[0])
-        ] + [
-            {"name": f"TestPyPI install smoke ({target})", "status": "completed", "conclusion": "failure" if target == "linux-amd64" else "success"}
-            for target in ("darwin-arm64", "linux-amd64", "windows-amd64")
-        ]
-        with self.assertRaisesRegex(ValueError, "five successful native"):
-            validate_smoke_source(REPOSITORY, RECOVERY_RUN_ID, RECOVERY_TAG, *records)
-
-    def test_smoke_recovery_rejects_substituted_native_and_smoke_targets(self):
-        for field in ("native", "smoke"):
-            records = list(_source_records())
-            records[0].update(id=RECOVERY_RUN_ID, conclusion="failure")
-            records[3]["jobs"] = [
-                {"name": name, "status": "completed", "conclusion": "success"}
-                for name in ("validate-version", "aggregate", "TestPyPI wheel publisher")
-            ] + [
-                {"name": name, "status": "completed", "conclusion": "success"}
-                for name in REQUIRED_NATIVE_JOBS
-            ] + [
-                {"name": name, "status": "completed", "conclusion": "failure" if "linux-amd64" in name else "success"}
-                for name in REQUIRED_SMOKE_JOBS
-            ]
-            if field == "native":
-                records[3]["jobs"][3]["name"] = "native-builds / unexpected"
-            else:
-                records[3]["jobs"][-1]["name"] = REQUIRED_SMOKE_JOBS[0]
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                validate_smoke_source(REPOSITORY, RECOVERY_RUN_ID, RECOVERY_TAG, *records)
-
-    def test_smoke_recovery_rejects_incomplete_smoke_results(self):
-        for status, conclusion in (("completed", "cancelled"), ("in_progress", None)):
-            records = list(_source_records())
-            records[0].update(id=RECOVERY_RUN_ID, conclusion="failure")
-            records[3]["jobs"] = [
-                {"name": name, "status": "completed", "conclusion": "success"}
-                for name in ("validate-version", "aggregate", "TestPyPI wheel publisher")
-            ] + [
-                {"name": name, "status": "completed", "conclusion": "success"}
-                for name in REQUIRED_NATIVE_JOBS
-            ] + [
-                {
-                    "name": name,
-                    "status": status if "linux-amd64" in name else "completed",
-                    "conclusion": conclusion if "linux-amd64" in name else "failure" if "windows-amd64" in name else "success",
-                }
-                for name in REQUIRED_SMOKE_JOBS
-            ]
-            with self.subTest(status=status, conclusion=conclusion), self.assertRaisesRegex(ValueError, "three completed"):
-                validate_smoke_source(REPOSITORY, RECOVERY_RUN_ID, RECOVERY_TAG, *records)
-
-    def test_smoke_recovery_rejects_non_smoke_timed_out_job(self):
-        records = list(_source_records())
-        records[0].update(id=RECOVERY_RUN_ID, conclusion="failure")
-        records[3]["jobs"] = [
-            {"name": name, "status": "completed", "conclusion": "success"}
-            for name in ("validate-version", "aggregate", "TestPyPI wheel publisher")
-        ] + [
-            {"name": name, "status": "completed", "conclusion": "success"}
-            for name in REQUIRED_NATIVE_JOBS
-        ] + [
-            {"name": name, "status": "completed", "conclusion": "failure" if "linux-amd64" in name else "success"}
-            for name in REQUIRED_SMOKE_JOBS
-        ] + [{"name": "unrelated job", "status": "completed", "conclusion": "timed_out"}]
-        with self.assertRaisesRegex(ValueError, "non-smoke source jobs"):
-            validate_smoke_source(REPOSITORY, RECOVERY_RUN_ID, RECOVERY_TAG, *records)
-
-    def test_smoke_recovery_requires_run_conclusion_to_match_smoke_failures(self):
-        records = list(_source_records())
-        records[0].update(id=RECOVERY_RUN_ID, conclusion="success")
-        records[3]["jobs"] = [
-            {"name": name, "status": "completed", "conclusion": "success"}
-            for name in ("validate-version", "aggregate", "TestPyPI wheel publisher")
-        ] + [
-            {"name": name, "status": "completed", "conclusion": "success"}
-            for name in REQUIRED_NATIVE_JOBS
-        ] + [
-            {"name": name, "status": "completed", "conclusion": "failure" if "linux-amd64" in name else "success"}
-            for name in REQUIRED_SMOKE_JOBS
-        ]
-        with self.assertRaisesRegex(ValueError, "run conclusion must match"):
-            validate_smoke_source(REPOSITORY, RECOVERY_RUN_ID, RECOVERY_TAG, *records)
 
 
 class PublishPypiBundleTests(unittest.TestCase):
