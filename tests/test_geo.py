@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import json
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +9,7 @@ from pyproj import Transformer
 from rasterio.mask import mask
 from shapely.geometry import box, mapping
 
-from portable_geo_spike.geo import MapOptions, create_raster, project_wiesbaden
+from portable_geo_spike.geo import MapOptions, create_map, create_raster, project_wiesbaden
 
 
 class GeoTests(unittest.TestCase):
@@ -39,6 +40,29 @@ class GeoTests(unittest.TestCase):
                 self.assertGreater(clipped.count(), 0)
                 self.assertLess(clipped.shape[1] * clipped.shape[2], dataset.width * dataset.height)
             self.assertTrue(path.is_file())
+
+    def test_map_outputs_raster_png_and_worker_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            outputs = create_map(Path(directory), MapOptions(seed=42), {"estimate": 3.14})
+            self.assertEqual(set(outputs), {"raster", "image", "metadata"})
+            with rasterio.open(outputs["raster"]) as dataset:
+                self.assertEqual((dataset.width, dataset.height), (128, 128))
+                self.assertEqual(dataset.crs.to_string(), "EPSG:32632")
+            import matplotlib.image as mpimg
+
+            pixels = mpimg.imread(outputs["image"])
+            self.assertEqual(pixels.shape[:2], (720, 960))
+            self.assertGreater(float(np.ptp(pixels)), 0.1)
+            metadata = json.loads(outputs["metadata"].read_text())
+            self.assertEqual(metadata["worker"], {"estimate": 3.14})
+            self.assertIn("not a real terrain survey", metadata["simulation"])
+
+    def test_invalid_options_fail_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            with self.assertRaises(ValueError):
+                MapOptions(seed=42, width=8)
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":
