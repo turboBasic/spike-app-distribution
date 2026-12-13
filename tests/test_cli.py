@@ -1,0 +1,48 @@
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class CliTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path("tmp/build/development-install").resolve()
+        subprocess.run(["uv", "pip", "install", "--python", ".venv/bin/python", "--target", str(cls.root), "."], check=True, capture_output=True)
+        cls.worker_dir = cls.root / "portable_geo_spike" / "bin"
+        cls.worker_dir.mkdir(parents=True)
+        name = "geo-worker.exe" if os.name == "nt" else "geo-worker"
+        shutil.copy2(Path("tmp/build/darwin-arm64/geo-worker"), cls.worker_dir / name)
+        if os.name != "nt":
+            (cls.worker_dir / name).chmod(0o755)
+        cls.python = Path(".venv/bin/python").resolve()
+        cls.env = {**os.environ, "PYTHONPATH": str(cls.root), "PYTHONNOUSERSITE": "1"}
+
+    def run_cli(self, *args):
+        return subprocess.run([str(self.python), "-m", "portable_geo_spike", *args], env=self.env, text=True, capture_output=True)
+
+    def run_script(self, *args):
+        return subprocess.run([str(self.root / "bin/portable-geo-spike"), *args], env=self.env, text=True, capture_output=True)
+
+    def test_module_version_and_calculate(self):
+        version = self.run_cli("--version")
+        self.assertEqual((version.returncode, version.stdout.strip()), (0, "0.1.0"))
+        script_version = self.run_script("--version")
+        self.assertEqual((script_version.returncode, script_version.stdout.strip()), (0, "0.1.0"))
+        result = self.run_cli("calculate", "--seed", "42", "--samples", "100000")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["estimate"], 3.1356)
+        script_result = self.run_script("calculate", "--seed", "42", "--samples", "100000")
+        self.assertEqual(json.loads(script_result.stdout), json.loads(result.stdout))
+
+    def test_invalid_samples_fail_before_worker_spawn(self):
+        result = self.run_cli("calculate", "--seed", "42", "--samples", "0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid worker request", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
