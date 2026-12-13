@@ -56,7 +56,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(installed_distribution["direct_url"])
         self.assertEqual(doctor["version"], build_manifest["version"])
         python_path = Path(doctor["python"]["executable"]).resolve()
-        self.assertEqual(os.path.commonpath((python_path, runtime.resolve())), str(runtime.resolve()), python_path)
+        self.assertTrue(python_path.is_relative_to(runtime.resolve()), f"{python_path} is outside {runtime.resolve()}")
         self.assertTrue(Path(doctor["worker"]["path"]).resolve().is_relative_to(runtime.resolve()))
         self.assertEqual(hashlib.sha256(Path(doctor["worker"]["path"]).read_bytes()).hexdigest(), wheel_worker_digest)
         self.assertTrue(all(check["ok"] for check in doctor["checks"].values()))
