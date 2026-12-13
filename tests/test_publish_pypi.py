@@ -62,6 +62,10 @@ class PublishPypiSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             download_testpypi_wheel(VERSION, Path(temporary))
         self.assertEqual(run.call_count, 2)
+        self.assertEqual(
+            run.call_args.args[0][:7],
+            ["uv", "tool", "run", "--with", "pip", "pip", "download"],
+        )
         sleep.assert_called_once_with(10)
 
     @patch("scripts.publish_pypi.time.sleep")

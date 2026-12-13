@@ -41,7 +41,7 @@ gh workflow run publish-pypi.yml --ref "$TAG" \
 
 The workflow requires the dispatch ref to equal `refs/tags/<tag>`. Through GitHub’s API it checks source identity, successful conclusion, required jobs and the exact aggregate artifact. It downloads that source run’s `portable-python-release-<tag>-<commit-sha>` artifact, checks all bundle hashes and the exact three-wheel set, then queries PyPI and publishes only missing, digest-matching wheels after the `pypi` environment gate. After publishing, a read-only three-platform matrix downloads those exact PyPI wheels, verifies their hashes against the source manifest, installs locked dependencies offline and records CLI/map evidence. The workflow does not rebuild or import project code from the artifact. Leave `ENABLE_PYPI_PUBLISH` absent or `false` outside the promotion window.
 
-Candidate `v0.3.2` returned 404 from both PyPI and TestPyPI version endpoints. Its TestPyPI smoke download retries bounded index-visibility errors, then verifies the exact wheel digest against the source manifest. Do not publish `v0.3.0`.
+Candidate `v0.3.2` returned 404 from both PyPI and TestPyPI version endpoints. TestPyPI smoke downloads run pip through `uv tool run --with pip`, isolated from the project `.venv`; only the exact missing-candidate response gets a bounded retry. Each platform then verifies the downloaded wheel digest against the source manifest. Do not publish `v0.3.0`.
 
 ### Partial release recovery
 

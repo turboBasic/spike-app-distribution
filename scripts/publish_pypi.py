@@ -136,7 +136,8 @@ def verify_target_wheel(path: Path, manifest: dict[str, object], target: str) ->
 
 def download_testpypi_wheel(version: str, destination: Path, *, retries: int = 5, delay: int = 10) -> None:
     command = [
-        sys.executable, "-m", "pip", "download", "--index-url", "https://test.pypi.org/simple",
+        "uv", "tool", "run", "--with", "pip", "pip", "download",
+        "--index-url", "https://test.pypi.org/simple",
         "--no-deps", "--only-binary=:all:", "--dest", str(destination), f"portable-geo-spike=={version}",
     ]
     for attempt in range(retries + 1):
