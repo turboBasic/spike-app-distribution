@@ -1,7 +1,9 @@
-use std::{env, process::{Command, exit}};
+use std::{env, fs, process::{Command, exit}};
 
 fn main() {
-    let executable = env::current_exe().unwrap_or_else(|error| fail(error));
+    let executable = env::current_exe()
+        .and_then(fs::canonicalize)
+        .unwrap_or_else(|error| fail(error));
     let bin = executable.parent().unwrap_or_else(|| fail("launcher has no parent directory"));
     let runtime = bin.parent().unwrap_or_else(|| fail("launcher is not in a bin directory")).join("runtime");
     let python = if cfg!(windows) {
