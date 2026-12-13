@@ -115,6 +115,15 @@ elif os.name == "nt":
     psapi = ctypes.WinDLL("psapi.dll")
     kernel32 = ctypes.WinDLL("kernel32.dll")
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.EnumProcessModules.argtypes = (
+        wintypes.HANDLE, ctypes.POINTER(wintypes.HMODULE), wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    psapi.EnumProcessModules.restype = wintypes.BOOL
+    psapi.GetModuleFileNameExW.argtypes = (
+        wintypes.HANDLE, wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD,
+    )
+    psapi.GetModuleFileNameExW.restype = wintypes.DWORD
     process = kernel32.GetCurrentProcess()
     modules = (wintypes.HMODULE * 4096)()
     needed = wintypes.DWORD()
