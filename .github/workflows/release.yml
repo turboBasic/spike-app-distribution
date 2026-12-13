@@ -136,7 +136,7 @@ jobs:
         working-directory: tmp/release-bundle
         run: |
           mkdir release-assets
-          cp *.tar.gz *.zip build-manifest.json LICENSES.json release-assets/
+          cp ./*.tar.gz ./*.zip build-manifest.json LICENSES.json release-assets/
           sed -E '/\.whl.*SHA-256/d' RELEASE_NOTES.md > release-assets/RELEASE_NOTES.md
           { for file in release-assets/*.tar.gz release-assets/*.zip release-assets/build-manifest.json release-assets/LICENSES.json release-assets/RELEASE_NOTES.md; do (cd release-assets && sha256sum "${file#release-assets/}"); done; } > release-assets/SHA256SUMS
           cp release-assets/SHA256SUMS release-assets/RELEASE_NOTES.md .
@@ -152,35 +152,6 @@ jobs:
           tmp/release-bundle/LICENSES.json tmp/release-bundle/RELEASE_NOTES.md --repo "$REPOSITORY"
           --title "Portable Geo Spike $TAG"
           --notes-file tmp/release-bundle/RELEASE_NOTES.md
-
-  publish-pypi:
-    if: >-
-      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
-      vars.ENABLE_PYPI_PUBLISH == 'true' &&
-      needs.aggregate.result == 'success'
-    needs: aggregate
-    runs-on: ubuntu-24.04
-    environment: pypi
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: portable-python-release-${{ github.ref_name }}-${{ github.sha }}
-          path: tmp/release-bundle
-
-      - name: Verify aggregate bundle bytes
-        working-directory: tmp/release-bundle
-        run: sha256sum --check SHA256SUMS
-
-      - name: Select tested wheels
-        run: mkdir tmp/pypi && cp tmp/release-bundle/*.whl tmp/pypi/
-
-      - name: Publish tested wheels with Trusted Publishing
-        uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # release/v1
-        with:
-          packages-dir: tmp/pypi
-          skip-existing: false
 
   publish-testpypi-rehearsal:
     if: >-
