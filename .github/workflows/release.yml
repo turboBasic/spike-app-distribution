@@ -269,10 +269,8 @@ jobs:
           set -euo pipefail
           wheel_dir="tmp/testpypi/$TARGET/wheel"
           mkdir -p "$wheel_dir"
-          python -m pip download \
-            --index-url https://test.pypi.org/simple \
-            --no-deps --only-binary=:all: --dest "$wheel_dir" \
-            "portable-geo-spike==$WHEEL_VERSION"
+          uv run --locked --no-sync python scripts/publish_pypi.py download-testpypi-wheel \
+            --version "$WHEEL_VERSION" --destination "$wheel_dir"
           test -f "$wheel_dir/$WHEEL_FILENAME"
           uv run --locked --no-sync python scripts/publish_pypi.py verify-wheel \
             --manifest tmp/release-bundle/build-manifest.json \
@@ -433,7 +431,7 @@ jobs:
           set -euo pipefail
           root="tmp/testpypi/$TARGET"
           mkdir -p "$root/wheel"
-          python -m pip download --index-url https://test.pypi.org/simple --no-deps --only-binary=:all: --dest "$root/wheel" "portable-geo-spike==$WHEEL_VERSION"
+          uv run --locked --no-sync python scripts/publish_pypi.py download-testpypi-wheel --version "$WHEEL_VERSION" --destination "$root/wheel"
           uv run --locked --no-sync python scripts/publish_pypi.py verify-wheel --manifest tmp/release-bundle/build-manifest.json --target "$TARGET" --wheel "$root/wheel/$WHEEL_FILENAME" > "$root/verified-wheel.json"
       - name: Download production dependencies and install offline
         env:

@@ -41,7 +41,7 @@ gh workflow run publish-pypi.yml --ref "$TAG" \
 
 The workflow requires the dispatch ref to equal `refs/tags/<tag>`. Through GitHub’s API it checks source identity, successful conclusion, required jobs and the exact aggregate artifact. It downloads that source run’s `portable-python-release-<tag>-<commit-sha>` artifact, checks all bundle hashes and the exact three-wheel set, then queries PyPI and publishes only missing, digest-matching wheels after the `pypi` environment gate. After publishing, a read-only three-platform matrix downloads those exact PyPI wheels, verifies their hashes against the source manifest, installs locked dependencies offline and records CLI/map evidence. The workflow does not rebuild or import project code from the artifact. Leave `ENABLE_PYPI_PUBLISH` absent or `false` outside the promotion window.
 
-Candidate `v0.3.1` returned 404 from both PyPI and TestPyPI version endpoints. Prepare and review this tag’s workflow revision with the code; do not publish `v0.3.0`.
+Candidate `v0.3.2` returned 404 from both PyPI and TestPyPI version endpoints. Its TestPyPI smoke download retries bounded index-visibility errors, then verifies the exact wheel digest against the source manifest. Do not publish `v0.3.0`.
 
 ### Partial release recovery
 
@@ -102,7 +102,7 @@ In a project's `.mise.toml`, pin the GitHub release and use the archive names pr
 
 ```toml
 [tools."github:turboBasic/spike-app-distribution"]
-version = "0.3.1"
+version = "0.3.2"
 strip_components = 1
 bin_path = "bin"
 
@@ -112,7 +112,7 @@ linux-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-linux-amd64.tar.
 windows-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-windows-amd64.zip" }
 ```
 
-Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgrade from `0.1.0`, update the pinned version to `0.3.1` and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names; the mise GitHub release smoke workflow exercises these patterns and the `0.1.0` to `0.2.0` upgrade on native Linux AMD64, macOS ARM64 and Windows AMD64 runners.
+Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgrade from `0.1.0`, update the pinned version to `0.3.2` and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names; the mise GitHub release smoke workflow exercises these patterns and the `0.1.0` to `0.2.0` upgrade on native Linux AMD64, macOS ARM64 and Windows AMD64 runners.
 
 ## Run offline under WSL2
 

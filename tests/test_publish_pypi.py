@@ -3,12 +3,14 @@ import hashlib
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from scripts.publish_pypi import (
     TARGETS,
     REQUIRED_SOURCE_JOBS,
     expected_wheels,
+    download_testpypi_wheel,
     prepare_missing_wheels,
     select_target_wheel,
     validate_bundle,
@@ -17,8 +19,8 @@ from scripts.publish_pypi import (
 )
 
 
-TAG = "v0.3.1"
-VERSION = "0.3.1"
+TAG = "v0.3.2"
+VERSION = "0.3.2"
 REPOSITORY = "turboBasic/spike-app-distribution"
 RUN_ID = 1234
 HEAD_SHA = "a" * 40
@@ -47,6 +49,42 @@ def _source_records():
 
 
 class PublishPypiSourceTests(unittest.TestCase):
+    @patch("scripts.publish_pypi.time.sleep")
+    @patch("scripts.publish_pypi.subprocess.run")
+    def test_testpypi_download_retries_only_missing_version(self, run, sleep):
+        run.side_effect = [
+            unittest.mock.Mock(
+                returncode=1,
+                stderr=f"ERROR: No matching distribution found for portable-geo-spike=={VERSION}",
+            ),
+            unittest.mock.Mock(returncode=0, stderr=""),
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            download_testpypi_wheel(VERSION, Path(temporary))
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_called_once_with(10)
+
+    @patch("scripts.publish_pypi.time.sleep")
+    @patch("scripts.publish_pypi.subprocess.run")
+    def test_testpypi_download_fails_fast_for_other_errors(self, run, sleep):
+        run.return_value = unittest.mock.Mock(returncode=1, stderr="ERROR: network unavailable")
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(RuntimeError, "network unavailable"):
+            download_testpypi_wheel(VERSION, Path(temporary))
+        run.assert_called_once()
+        sleep.assert_not_called()
+
+    @patch("scripts.publish_pypi.time.sleep")
+    @patch("scripts.publish_pypi.subprocess.run")
+    def test_testpypi_download_fails_fast_when_another_requirement_is_missing(self, run, sleep):
+        run.return_value = unittest.mock.Mock(
+            returncode=1,
+            stderr="ERROR: No matching distribution found for another-package==1.0",
+        )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(RuntimeError, "another-package"):
+            download_testpypi_wheel(VERSION, Path(temporary))
+        run.assert_called_once()
+        sleep.assert_not_called()
+
     def test_accepts_successful_testpypi_release_run(self):
         result = validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", HEAD_SHA, *_source_records())
         self.assertEqual(result, (f"portable-python-release-{TAG}-{HEAD_SHA}", HEAD_SHA))

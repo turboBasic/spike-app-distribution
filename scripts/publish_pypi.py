@@ -6,7 +6,9 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -130,6 +132,21 @@ def verify_target_wheel(path: Path, manifest: dict[str, object], target: str) ->
     if _sha256(path) != record["sha256"]:
         raise ValueError(f"registry wheel digest differs from the aggregate manifest for {target}")
     return record
+
+
+def download_testpypi_wheel(version: str, destination: Path, *, retries: int = 5, delay: int = 10) -> None:
+    command = [
+        sys.executable, "-m", "pip", "download", "--index-url", "https://test.pypi.org/simple",
+        "--no-deps", "--only-binary=:all:", "--dest", str(destination), f"portable-geo-spike=={version}",
+    ]
+    for attempt in range(retries + 1):
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode == 0:
+            return
+        missing_candidate = f"No matching distribution found for portable-geo-spike=={version}"
+        if missing_candidate not in result.stderr or attempt == retries:
+            raise RuntimeError(result.stderr or result.stdout)
+        time.sleep(delay * (attempt + 1))
 
 
 def plan_missing_wheels(expected: dict[str, str], existing: dict[str, str]) -> list[str]:
@@ -342,6 +359,15 @@ def _wheel_info_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _download_testpypi_wheel_command(args: argparse.Namespace) -> int:
+    try:
+        download_testpypi_wheel(args.version, args.destination)
+    except (OSError, RuntimeError) as error:
+        print(f"TestPyPI wheel download failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _verify_wheel_command(args: argparse.Namespace) -> int:
     try:
         record = verify_target_wheel(args.wheel, _read_json(args.manifest), args.target)
@@ -401,6 +427,10 @@ def main(argv: list[str] | None = None) -> int:
     wheel_info.add_argument("--target", required=True)
     wheel_info.add_argument("--output", type=Path)
     wheel_info.set_defaults(handler=_wheel_info_command)
+    download = commands.add_parser("download-testpypi-wheel")
+    download.add_argument("--version", required=True)
+    download.add_argument("--destination", type=Path, required=True)
+    download.set_defaults(handler=_download_testpypi_wheel_command)
     verify_wheel = commands.add_parser("verify-wheel")
     verify_wheel.add_argument("--manifest", type=Path, required=True)
     verify_wheel.add_argument("--target", required=True)
