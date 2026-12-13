@@ -1,7 +1,6 @@
 name: Native build matrix
 
 on:
-  pull_request:
   workflow_call: {}
 
 permissions:

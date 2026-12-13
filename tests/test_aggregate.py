@@ -234,6 +234,11 @@ class AggregateTests(TestCase):
             aggregate(self.artifacts, "v0.2.0", self.output)
         self.assertFalse(self.output.exists())
 
+    def test_non_semver_tag_fails_without_writing_output(self):
+        with self.assertRaisesRegex(RuntimeError, "strict vX.Y.Z"):
+            aggregate(self.artifacts, "v0.1.0-rc.1", self.output)
+        self.assertFalse(self.output.exists())
+
     def test_embedded_wrong_version_fails_without_writing_output(self):
         path = self.artifacts / "darwin-arm64" / "package.json"
         package = json.loads(path.read_text())
