@@ -1,0 +1,20 @@
+[project]
+name = "portable-geo-spike"
+version = "0.1.0"
+description = "A portable Python geospatial distribution spike"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "matplotlib",
+    "numpy",
+    "pydantic",
+    "pyproj",
+    "rasterio",
+    "shapely",
+]
+
+[build-system]
+requires = ["hatchling==1.28.0"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+required-version = "==0.13.14"
