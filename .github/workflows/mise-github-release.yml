@@ -65,6 +65,7 @@ jobs:
           MISE_CONFIG_FILE: ${{ runner.temp }}/mise.toml
         with:
           working_directory: ${{ runner.temp }}
+          install: false
 
       - name: Install published release and run README checks
         shell: bash
