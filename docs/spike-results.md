@@ -4,21 +4,21 @@ Evidence updated 2026-12-13. `PASS` is limited to the named host and collected e
 
 | Acceptance check | macOS ARM64 | Ubuntu/Linux AMD64 | Windows AMD64 | WSL2 Ubuntu AMD64 |
 |---|---|---|---|---|
-| Fresh uv wheel install; command, worker, calculate/map/doctor; wheel-only dependencies | PASS | NOT RUN | NOT RUN | NOT RUN |
-| Standalone archive runs without external Python, uv, Rust, Git, GDAL, PROJ or GEOS | PASS | NOT RUN | NOT RUN | NOT RUN |
-| Offline standalone output and semantic equivalence with wheel | PASS | NOT RUN | NOT RUN | NOT RUN |
-| Relocation twice, Unicode/space paths, unrelated cwd, original removed | PASS | NOT RUN | NOT RUN | NOT RUN |
-| Read-only installation with writable output/cache | PASS | NOT RUN | NOT RUN | NOT RUN |
-| Worker malformed input, failure, timeout, missing binary, forwarding, interrupt and cleanup | PASS | NOT RUN | NOT RUN | NOT RUN |
-| Geospatial operations, dependency/native versions and environment conflict investigation | PASS | NOT RUN | NOT RUN | NOT RUN |
-| Archive names, checksums, modes, wheel tags and shared worker hashes | PASS | NOT RUN | NOT RUN | NOT RUN |
-| mise install from a real release, map execution and pin/upgrade | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Linux artifact run under WSL2 Ubuntu AMD64 | NOT RUN | N/A | N/A | NOT RUN |
-| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PASS | NOT RUN | NOT RUN | NOT RUN |
+| Fresh uv wheel install; command, worker, calculate/map/doctor; wheel-only dependencies | PASS | PASS | PASS | NOT RUN |
+| Standalone archive runs without external Python, uv, Rust, Git, GDAL, PROJ or GEOS | PASS | PASS | PASS | PASS (v0.1.0) |
+| Offline standalone output and semantic equivalence with wheel | PASS | PASS | PASS | NOT RUN |
+| Relocation twice, Unicode/space paths, unrelated cwd, original removed | PASS | PASS | PASS | PASS (v0.1.0) |
+| Read-only installation with writable output/cache | PASS | PASS | PASS | NOT RUN |
+| Worker malformed input, failure, timeout, missing binary, forwarding, interrupt and cleanup | PASS | PASS | PASS | NOT RUN |
+| Geospatial operations, dependency/native versions and environment conflict investigation | PASS | PASS | PASS | PASS (v0.1.0 checks) |
+| Archive names, checksums, modes, wheel tags and shared worker hashes | PASS | PASS | PASS | PASS (v0.1.0 checksum) |
+| mise install from a real release, map execution and pin/upgrade | PASS (0.1.0→0.2.0) | PASS (0.1.0→0.2.0) | PASS (0.1.0→0.2.0) | NOT RUN |
+| Linux artifact run under WSL2 Ubuntu AMD64 | N/A | N/A | N/A | PASS (v0.1.0) |
+| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PASS | PASS | PASS | Partial; expansion size and timing NOT RUN |
 
 ## Phase 1 build-input evidence
 
-The dependency lock targets CPython 3.13 only. Native preflight pins CPython 3.13.18 from PBS release `20261211`; each archive digest below is the SHA-256 published with that release. Pins remain provisional until the three-host CI matrix in 6.1 confirms them.
+The dependency lock targets CPython 3.13 only. Native preflight pins CPython 3.13.18 from PBS release `20261211`; each archive digest below is the SHA-256 published with that release. These pins were subsequently exercised by the five-runner native matrix in tag run 49128430459; the observed baselines are summarized in Phase 7.4.
 
 | Target | PBS install_only SHA-256 | Preflight |
 |---|---|---|
@@ -32,19 +32,19 @@ The repository's prescribed `uv run --no-install-project` test invocation is uns
 
 ## Phase 6.1 native build matrix evidence
 
-`.github/workflows/release.yml` is the pull-request, tag and manual entrypoint; it calls the reusable `.github/workflows/ci.yml` matrix. Both workflows have read-only repository permissions. Its fixed runners cover `macos-15` and `macos-26` ARM64, `ubuntu-24.04` AMD64, and `windows-2022` and `windows-2025` AMD64. GitHub's runner image inventory lists macOS 15 as the oldest currently supported fixed ARM64 label and macOS 26 as the current stable ARM64 image, so both remain in the matrix to check the oldest available baseline and the newest OS. Windows Server 2022 remains to check the existing Visual Studio 2022 toolchain; Windows Server 2025 is now the newest stable Windows label and uses Visual Studio 2026 by default. Rust's Windows MSVC target supports and recommends Visual Studio 2026, and the pinned MSVC setup action uses `vswhere -latest`; Windows 2025 is therefore included while Windows 2022 preserves the prior baseline. The Windows 2025 build has not been run locally or remotely in this task, so runtime compatibility is not yet demonstrated.
+`.github/workflows/release.yml` is the pull-request, tag and manual entrypoint; it calls the reusable `.github/workflows/ci.yml` matrix. Both workflows have read-only repository permissions. Its fixed runners cover `macos-15` and `macos-26` ARM64, `ubuntu-24.04` AMD64, and `windows-2022` and `windows-2025` AMD64. GitHub's runner image inventory lists macOS 15 as the oldest currently supported fixed ARM64 label and macOS 26 as the current stable ARM64 image, so both remain in the matrix to check the oldest available baseline and the newest OS. Windows Server 2022 remains to check the existing Visual Studio 2022 toolchain; Windows Server 2025 is now the newest stable Windows label and uses Visual Studio 2026 by default. Rust's Windows MSVC target supports and recommends Visual Studio 2026, and the pinned MSVC setup action uses `vswhere -latest`; Windows 2025 is therefore included while Windows 2022 preserves the prior baseline. At the 6.1 checkpoint Windows 2025 had not yet been exercised; the later tag run 49128430459 passed its native build and runtime gates on that runner.
 
 The matrix asserts OS and CPU before building, records its runner label with tool versions, installs the pinned mise toolchain, caches uv and Cargo downloads using runner, target and both lockfiles, runs the Phase 1–5 scripts and tests in dependency order, and uploads each target/runner's wheel, archive, generated examples and evidence as an immutable artifact. Linux-only `auditwheel` and `patchelf` are pinned in the CI dependency group and lockfile. Workflow action references are pinned to full commit SHAs and their comments identify the latest stable compatible releases verified on 2026-12-13: checkout v7.0.1, cache v6.1.0, mise-action v5.6.0, msvc-dev-cmd v1.13.0 and upload-artifact v7.0.2. GitHub-hosted runners satisfy these actions' Node 24 runtime requirements; the MSVC action remains on Node 20.
 
 The local sequence passed on Darwin ARM64 with fresh UV and Cargo registry caches. It used `mise exec -- uv sync --locked --no-install-project --no-build --group ci`, then the workflow's `preflight.py`, `build.py`, `cargo test --locked`, `wheel.py`, `test_preflight.py`, `test_ci_evidence.py`, `test_worker.py`, `test_cli.py`, `test_geo.py`, `test_wheel.py`, `test_uv_install.py`, `package.py`, `test_runtime.py`, `test_archive.py` and `test_installed.py` commands. Python scripts and tests ran through `mise exec -- uv run --locked --no-sync`; source-level worker, CLI and geo tests set `PYTHONPATH=src`. The hook gate `mise exec -- prek run --all-files` also passed.
 
-Local logs, the version and timing inventory, wheel/archive sizes and hashes, example TIFF/PNG/JSON sizes and hashes are in `tmp/evidence/darwin-arm64/`. Linux and Windows native results are **NOT RUN** because this task forbids remote CI runs; reproduce them by opening a pull request or calling `ci.yml` from a workflow on each configured native runner. No artifacts were published.
+Local logs, the version and timing inventory, wheel/archive sizes and hashes, example TIFF/PNG/JSON sizes and hashes are in `tmp/evidence/darwin-arm64/`. At the 6.1 checkpoint, Linux and Windows native results were **NOT RUN** because remote CI had not yet been authorized. Later evidence supersedes that status: tag run 49128430459 passed all five configured native runner jobs and uploaded the tested artifact pairs; see Phase 7.4 below.
 
 ## Phase 6.2 aggregation evidence
 
 `scripts/aggregate.py --artifacts-dir <target-directories> --tag vX.Y.Z --output-dir <new-directory>` accepts one tested artifact set per target. Each target directory contains `build.json`, `package.json`, `ci-evidence.json`, the package-recorded wheel and standalone archive. It verifies the tag and embedded versions, target/platform, wheel RECORD and worker digest, CI-recorded wheel/archive sizes and hashes, archive manifest and launcher digest, and the pinned PBS digest before writing output. On Linux, where the workflow uploads both the original `dist` wheel and repaired `repaired` wheel, aggregation selects only the wheel path recorded by `package.json` and evidence.
 
-`mise exec -- uv run --locked --no-sync python -m unittest discover -s tests -p test_aggregate.py` passed nine tests using temporary synthetic artifact sets. They cover a complete three-target bundle (three wheels, three archives, SHA256SUMS, build manifest with PBS hashes, license inventory and release notes), and reject missing targets, duplicate tested wheels, changed artifact bytes, mismatched targets, unsupported runner labels, mismatched tags, and wrong package/archive versions without creating output. Full aggregation from native Linux and Windows workflow artifacts is **NOT RUN** because remote CI is forbidden and those native artifact sets are unavailable locally. No release bundle was produced or published.
+`mise exec -- uv run --locked --no-sync python -m unittest discover -s tests -p test_aggregate.py` passed nine tests using temporary synthetic artifact sets. They cover a complete three-target bundle (three wheels, three archives, SHA256SUMS, build manifest with PBS hashes, license inventory and release notes), and reject missing targets, duplicate tested wheels, changed artifact bytes, mismatched targets, unsupported runner labels, mismatched tags, and wrong package/archive versions without creating output. At the 6.2 checkpoint, full aggregation from native Linux and Windows workflow artifacts was **NOT RUN** because those artifact sets were not available. Later tag run 49128430459 successfully aggregated the three tested target artifact sets; see Phase 7.4 below.
 
 Separately, the existing local Darwin wheel and archive passed the aggregator's wheel RECORD/worker and archive manifest/launcher checks, and 91 license files were inventoried. This is format evidence only: the local evidence predates runner-label capture, so it was not treated as a complete aggregation input.
 
@@ -52,7 +52,7 @@ Separately, the existing local Darwin wheel and archive passed the aggregator's 
 
 `release.yml` validates that `pyproject.toml`, `native/Cargo.toml` and the Python module version agree. On a tag push, and on a manual dispatch from a tag, it requires strict `vX.Y.Z` syntax and exact agreement with that version. It then calls `ci.yml`; the matrix's native build checks `geo-worker --version`, and `tests/test_installed.py` checks the staged launcher `--version` against the archive manifest. The tag-only aggregate job has `needs: [validate-version, native-builds]`, so a failed matrix job prevents it from running. It downloads only the baseline tested artifact pair for each target, validates them with `scripts/aggregate.py`, and uploads the assembled bundle as a workflow artifact. Pull requests run the same matrix without aggregation; manual dispatch is build-only. No publishing job or write permission exists.
 
-Local verification: `actionlint` accepted both workflows; `yq` parsed both YAML files; `tests/test_aggregate.py` passed ten cases, including strict tag mismatch rejection. The release tag check was extracted from the workflow and locally exercised with a matching tag, a mismatched tag and a non-semver tag. Remote CI was **NOT RUN**, so event wiring, artifact downloads and the all-matrix success gate have not been exercised on GitHub. No release was created and no artifacts were published.
+Local verification: `actionlint` accepted both workflows; `yq` parsed both YAML files; `tests/test_aggregate.py` passed ten cases, including strict tag mismatch rejection. The release tag check was extracted from the workflow and locally exercised with a matching tag, a mismatched tag and a non-semver tag. At the 6.3 checkpoint, remote CI had not exercised event wiring, artifact downloads or the all-matrix gate. Later tag run 49128430459 passed version validation, all five native jobs, aggregation and GitHub Release publication; see Phase 7.4 below.
 
 ## Phase 7.1 protected publisher wiring
 
@@ -88,19 +88,63 @@ Real-release upgrade smoke run [49129161799](https://github.com/turboBasic/spike
 
 ## Phase 7.4 results and recommendation
 
-The eleven acceptance checks above are the brief’s §5 list. Darwin ARM64 PASS entries are supported by local wheel/archive tests and retained evidence under `tmp/evidence/darwin-arm64/`; those results are sanitized-host evidence, not a clean-OS image. Linux AMD64, Windows AMD64 and independent WSL2 remain **NOT RUN**. The mise-from-release row remains **NOT RUN** on every target. No GitHub Release, PyPI or TestPyPI publication was attempted. Workflow dispatch, protected-environment approvals, OIDC, publisher artifact tampering and remote retry behavior are **NOT RUN**; reproduce only after release authorization and environment setup.
+The eleven acceptance checks above are the brief’s §5 list. This evidence covers both local Darwin ARM64 work and the completed native CI/release jobs. `PASS` is limited to the named runner/host and retained evidence; it does not establish support below the tested OS baseline. The three-target native matrix passed in [tag run 49128430459](https://github.com/turboBasic/spike-app-distribution/actions/runs/49128430459); its validate-version, five runner legs, aggregate, and GitHub Release jobs succeeded. PyPI and TestPyPI publisher jobs were skipped. Independent PR matrix [run 49127752112](https://github.com/turboBasic/spike-app-distribution/actions/runs/49127752112) also passed. The v0.2.0 [GitHub Release](https://github.com/turboBasic/spike-app-distribution/releases/tag/v0.2.0) is live. Real-release mise upgrade [run 49129161799](https://github.com/turboBasic/spike-app-distribution/actions/runs/49129161799) passed on Ubuntu 24.04, macOS 15 and Windows Server 2025; independent [WSL2 run 49118638290](https://github.com/turboBasic/spike-app-distribution/actions/runs/49118638290) tested v0.1.0 only.
 
-The measured native host was Darwin ARM64, `macOS-27.2.1-arm64-arm-64bit-Mach-O`, CPython 3.13.18, uv 0.13.14, Rust/Cargo 1.100.1, mise 2026.12.6, application 0.1.0, PBS 3.13.18 release 20261211. Runtime dependency versions were matplotlib 3.11.2, NumPy 2.5.5, Pydantic 2.14.4, pyproj 3.8.0, rasterio 1.5.2, Shapely 2.2.0, GDAL 3.12.2, PROJ 9.8.1 and GEOS 3.14.1. See `tmp/evidence/darwin-arm64/versions.txt` and `ci-evidence.json` for captured values.
+| Acceptance check | macOS ARM64 | Ubuntu/Linux AMD64 | Windows AMD64 | WSL2 Ubuntu AMD64 |
+|---|---|---|---|---|
+| Fresh uv wheel install; command, worker, calculate/map/doctor; wheel-only dependencies | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | NOT RUN |
+| Standalone archive runs without external Python, uv, Rust, Git, GDAL, PROJ or GEOS | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | PASS (v0.1.0 artifact) |
+| Offline standalone output and semantic equivalence with wheel | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | NOT RUN |
+| Relocation twice, Unicode/space paths, unrelated cwd, original removed | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | PASS (v0.1.0 artifact) |
+| Read-only installation with writable output/cache | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | NOT RUN |
+| Worker malformed input, failure, timeout, missing binary, forwarding, interrupt and cleanup | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | NOT RUN |
+| Geospatial operations, dependency/native versions and environment conflict investigation | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | PASS (v0.1.0 doctor/map checks) |
+| Archive names, checksums, modes, wheel tags and shared worker hashes | PASS (local and release artifact) | PASS (runner and release artifact) | PASS (runner and release artifact) | PASS (v0.1.0 archive checksum) |
+| mise install from a real release, map execution and pin/upgrade | PASS (mise run on macOS 15; v0.1.0→v0.2.0) | PASS (mise run on Ubuntu 24.04; v0.1.0→v0.2.0) | PASS (mise run on Windows 2025; v0.1.0→v0.2.0) | NOT RUN |
+| Linux artifact run under WSL2 Ubuntu AMD64 | N/A | N/A | N/A | PASS (v0.1.0 only) |
+| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PASS (CI evidence; macOS 15 and 26 runners; local macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | Partial: v0.1.0 runtime versions recorded; artifact expansion size and timing NOT RUN |
 
-| Darwin artifact | Compressed bytes | Expanded file bytes | SHA-256 |
-|---|---:|---:|---|
-| `portable_geo_spike-0.1.0-py3-none-macosx_13_0_arm64.whl` | 239,648 | 576,877 | `b23a87fc234f5c68c80a7adc96ec7456aaa3c5a103fa51dd5124c2fd5b6e839f` |
-| `portable-geo-spike-0.1.0-darwin-arm64.tar.gz` | 79,752,143 | 246,412,289 | `3d404cba68fbf7ab7cbc55c1ebe2d5687c68e8d45a77bb437c5071e24f20b92b` |
+### v0.2.0 published artifact inventory
 
-The archive’s extracted staging tree used 258,928 KiB on this APFS volume. Example files were `elevation-map.png` (246,044 bytes, SHA-256 `82ad0ccbaee7a62d6a132d29f144e52baee468d2caed03f593308bb679fac586`), `elevation.tif` (65,962 bytes, SHA-256 `530a32cb59ec5d8c18809fc6aedaf3940e25205a1d2afefa34b117808073adbd`) and `metadata.json` (353 bytes, SHA-256 `154b417b6ca4aeeb6ed6d9dc1ff7576262a5157cc3f27853e3825b0993658cbb`). Build timing samples from the local native sequence were: cold host sync 31 s, preflight 10 s, Rust release build 13 s, Cargo tests 12 s, wheel build 4 s, staging/package 62 s, staged runtime tests 76 s, archive tests 32 s, relocation tests 67 s and uv wheel install 43 s. The Rust build + wheel build + staging/package commands took 79 s total, excluding preflight and verification. A separate launcher `--version` probe from `/tmp` took 8.4 s on the first cold launch and a 1.53 s median across seven launches; these are informational measurements from one machine, not performance guarantees.
+The following compressed sizes and digests are from the GitHub Release API and `build-manifest.json` downloaded from the release. Expanded archive sizes were not measured and are **NOT MEASURED**. Wheel compressed sizes are listed for reference; expanded wheel sizes were also not measured.
 
-The tested host was macOS 27.2.1 only. The wheel filename declares a macOS 13.0 ARM64 deployment target, but no older macOS host was tested. Linux wheel metadata declares manylinux 2.28 x86_64, but no Linux/glibc floor was exercised here. Windows has no tested OS baseline. Do not claim support below the actual tested host versions based on tags or runner labels alone. No implementation failures were observed in the local checks recorded above; unrun platform and publishing checks are gaps, not passing results. The direct manual extraction example was also run from `/tmp` on Darwin: version and doctor passed, calculate returned 3.1356 for seed 42 / 100000 samples, and map wrote all three expected files under a path with spaces. Reproduce that check with the README commands and preserve its output before claiming manual installation on other targets.
+| Target artifact | Compressed bytes | SHA-256 | Expanded bytes |
+|---|---:|---|---|
+| `portable-geo-spike-0.2.0-darwin-arm64.tar.gz` | 79,742,600 | `edc5b485b421a4c67566834f937133a8eec06fb3e84fc5949dbcd6cbb13774e1` | NOT MEASURED |
+| `portable_geo_spike-0.2.0-py3-none-macosx_13_0_arm64.whl` | 239,541 | `20fd53ab825035bdfeed68839b825547035073dc69f0a9a79ee7f7483182f616` | NOT MEASURED |
+| `portable-geo-spike-0.2.0-linux-amd64.tar.gz` | 162,241,928 | `678d9c6581b3e568ed2603dab30772afe201a17b8c7a0a3a383e24dc9a278e83` | NOT MEASURED |
+| `portable_geo_spike-0.2.0-py3-none-manylinux_2_28_x86_64.whl` | 261,921 | `8dba94282d676ce343b05afea8311f677f44fcc3267128c6d2c30b75470bbf22` | NOT MEASURED |
+| `portable-geo-spike-0.2.0-windows-amd64.zip` | 125,314,090 | `6d825a1116c6a0bf2f8df34904a9cfda6f05825fd6f8d61d68fde209261641f1` | NOT MEASURED |
+| `portable_geo_spike-0.2.0-py3-none-win_amd64.whl` | 135,630 | `2146a3da8fd105d20f86e14c155a5cfd45daf47a99bcdbf5144a770838a581bf` | NOT MEASURED |
 
-**Recommendation: validated with constraints.** The wheel, bundled runtime archive, offline operation, relocation, read-only behavior and map output passed locally on Darwin ARM64. This does not validate the planned three-target distribution: Linux, Windows, WSL2, real-release mise installation and registry publication still need their documented reproduction runs. Minimal remediation is to run the existing native matrix, perform independent WSL2 and real-release mise checks, then record those hashes and logs before enabling protected publishers.
+### Tested execution baselines and versions
 
-Phase-boundary review: **ACCEPT WITH FINDINGS**. Task 7.1’s build-only `workflow_dispatch` rehearsal was not run, and task 7.3’s real-release mise and independent WSL2 checks were not run. The review requires both tasks to remain unchecked until their Verify evidence exists. Those checks require external workflows or artifacts that this run is explicitly not authorized to execute or publish. Task 7.2’s registry rehearsal remains accurately recorded as **NOT RUN** because upload authorization and registry setup are absent. No external check was substituted with a local claim; Phase 7 and this plan remain in progress.
+The release workflow tested `macos-15` (captured host macOS 15.8.3, ARM64) and `macos-26` (macOS 26.7.3, ARM64), Ubuntu 24.04 on Linux x86_64 with captured kernel image `Linux-7.0.0-1018-aws` and glibc 2.39, Windows Server 2022 build 20348 and Windows Server 2025 build 26100. The v0.1.0 WSL run recorded Windows Server 2025 build 26100, WSL 2, Ubuntu AMD64 and Linux kernel `6.18.58.1-microsoft-standard-WSL2`, glibc 2.39. It did not run v0.2.0 under WSL.
+
+All five v0.2.0 matrix jobs used CPython/PBS 3.13.18, uv 0.13.14, Rust/Cargo 1.100.1, mise 2026.12.7 and the locked runtime dependencies: matplotlib 3.11.2, NumPy 2.5.5, Pydantic 2.14.4, pyproj 3.8.0, rasterio 1.5.2, Shapely 2.2.0, GDAL 3.12.2, PROJ 9.8.1 and GEOS 3.14.1. Local Darwin evidence recorded macOS 27.2.1 and mise 2026.12.6 for earlier checks. The real-release mise smoke recorded macOS 15.8.3, Ubuntu 24.04 runner image and Windows Server 2025 build 26100; each verified version 0.1.0 then 0.2.0 and doctor/calculate/map outputs.
+
+These are observed runner and host baselines, not a broader compatibility guarantee. The macOS wheel tag declares macOS 13.0 ARM64, but macOS 13 was not tested. Linux wheel metadata declares manylinux 2.28 x86_64, but the lowest observed Linux/glibc host was Ubuntu 24.04/glibc 2.39; glibc 2.28 itself was not tested. Windows Server 2022 and 2025 are observed test systems; older Windows versions were not tested. WSL evidence covers only the v0.1.0 Linux artifact on the recorded WSL2 host.
+
+### Timings and prior failures
+
+`ci-evidence.json` and `timings.txt` for each of the five native jobs record integer-second timings by step; `build-manifest.json` carries the baseline artifact timing records. Representative build-stage measurements (seconds, per runner) were:
+
+| Runner | Native build | Wheel build | Package/staging | Archive | Relocation | uv install |
+|---|---:|---:|---:|---:|---:|---:|
+| macOS 15 | 14 | 2 | 32 | 19 | 27 | 9 |
+| macOS 26 | 13 | 2 | 35 | 30 | 36 | 7 |
+| Ubuntu 24.04 | 23 (the timing record also contains a later 0-second no-op entry) | 1 | 88 | 28 | 20 | 4 |
+| Windows 2022 | 14 | 2 | 26 | 75 | 50 | 24 |
+| Windows 2025 | 12 | 2 | 25 | 78 | 47 | 23 |
+
+The available logs include preflight, Rust tests, CLI and geospatial checks, staged runtime, relocation and install timings. CI does not collect a standalone-launcher cold-start benchmark, so startup timing is **NOT MEASURED** for the three release targets. The older local Darwin startup sample (8.4 seconds first cold launch and 1.53-second median over seven launches) is from a different application version and environment; it is informational only and is not a v0.2.0 performance result. Total build time is not inferred by summing step timings.
+
+Historical evidence records two resolved invocation issues: uv 0.13.14 does not support `uv run --no-install-project`; the documented/check sequence uses `uv sync --no-install-project` followed by `uv run --no-sync`. The first GitHub CLI attempt to dispatch the build-only rehearsal did not complete as expected; retrying with `gh workflow run release.yml --ref spike/portable-python-phase-1` produced successful run 49113402783, with aggregation and publisher jobs skipped. No unresolved implementation failure appears in the recorded v0.2.0 matrix, upgrade smoke or WSL smoke. The timing record includes `native-build 0` after a 23-second Linux build entry; this is retained as a no-op/reuse measurement, not treated as a second build duration. Windows 2025 compatibility is now demonstrated by its successful native build and upgrade smoke on that runner.
+
+### Publication boundary and recommendation
+
+Tag run 49128430459 validates the version, passes all five configured native runner jobs, aggregates the tested target artifacts and successfully creates the GitHub Release. Its PyPI and TestPyPI jobs were skipped. Workflow dispatch run [49113402783](https://github.com/turboBasic/spike-app-distribution/actions/runs/49113402783) remains build-only and skipped aggregation and publisher jobs. Registry name availability, account registration, protected-environment approval, Trusted Publisher/OIDC configuration, TestPyPI and PyPI uploads, registry digest retrieval and post-install checks from registry wheels remain **NOT RUN**. Publisher approval execution and recovery after partial registry publication remain **NOT RUN**. The GitHub Release upload itself did run successfully.
+
+**Recommendation: validated with constraints.** Native CI and real-release mise checks now demonstrate the wheel/archive build and install flows on configured macOS ARM64, Ubuntu AMD64 and Windows AMD64 runners; WSL2 has an independent v0.1.0 Linux-artifact pass. The v0.2.0 GitHub Release is complete. Keep the claim bounded to those tested environments: WSL2 was not rerun with v0.2.0, older OS/glibc floors are not established by the wheel tags, archive expansion and v0.2.0 cold-start sizes/timing remain unmeasured, and registry/OIDC/approval checks are outstanding. Before enabling registry publishing, complete the documented protected TestPyPI rehearsal and verify downloaded registry-wheel digests and installed commands; run the documented WSL2 flow against v0.2.0 if that exact release requires WSL coverage.
+
+Phase-boundary review: **PENDING**. The 7.4 evidence and plan closure are recorded in the following commit; the final boundary review is delegated to the existing reviewer terminal t74. Do not push main until that reviewer accepts.
