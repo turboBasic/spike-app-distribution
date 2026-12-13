@@ -99,21 +99,21 @@ Upgrade after a new version is published with `uv tool upgrade portable-geo-spik
 
 ## Install with mise from a GitHub Release
 
-In a project's `.mise.toml`, replace `OWNER/REPOSITORY` with the actual GitHub owner and repository, then set the release version. The names below match the archives produced by this project:
+In a project's `.mise.toml`, pin the GitHub release and use the archive names produced by this project:
 
 ```toml
-[tools."github:OWNER/REPOSITORY"]
-version = "0.1.0"
+[tools."github:turboBasic/spike-app-distribution"]
+version = "0.2.0"
 strip_components = 1
 bin_path = "bin"
 
-[tools."github:OWNER/REPOSITORY".platforms]
+[tools."github:turboBasic/spike-app-distribution".platforms]
 macos-arm64 = { asset_pattern = "portable-geo-spike-{{ version }}-darwin-arm64.tar.gz" }
 linux-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-linux-amd64.tar.gz" }
 windows-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-windows-amd64.zip" }
 ```
 
-Then run `mise install` and `mise exec -- portable-geo-spike --version`. To use a newer release, update the pinned version and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names. Confirm this configuration against a real release before relying on it; asset selection, extraction, map execution and upgrade across two versions are still unverified.
+Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgrade from `0.1.0`, update the pinned version to `0.2.0` and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names; the mise GitHub release smoke workflow exercises these patterns and the `0.1.0` to `0.2.0` upgrade on native Linux AMD64, macOS ARM64 and Windows AMD64 runners.
 
 ## Run offline under WSL2
 

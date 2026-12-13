@@ -40,9 +40,9 @@ class CliTests(unittest.TestCase):
 
     def test_module_version_and_calculate(self):
         version = self.run_cli("--version")
-        self.assertEqual((version.returncode, version.stdout.strip()), (0, "0.1.0"))
+        self.assertEqual((version.returncode, version.stdout.strip()), (0, "0.2.0"))
         script_version = self.run_script("--version")
-        self.assertEqual((script_version.returncode, script_version.stdout.strip()), (0, "0.1.0"))
+        self.assertEqual((script_version.returncode, script_version.stdout.strip()), (0, "0.2.0"))
         result = self.run_cli("calculate", "--seed", "42", "--samples", "100000")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["estimate"], 3.1356)
@@ -72,7 +72,7 @@ class CliTests(unittest.TestCase):
         result = self.run_cli("doctor", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report["version"], "0.1.0")
+        self.assertEqual(report["version"], "0.2.0")
         self.assertEqual(Path(report["python"]["executable"]), self.python)
         worker_name = "geo-worker.exe" if os.name == "nt" else "geo-worker"
         self.assertEqual(Path(report["worker"]["path"]), self.worker_dir / worker_name)
