@@ -1,10 +1,13 @@
 import json
+import hashlib
 import os
 import platform
+import signal
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -101,6 +104,46 @@ def _compare_maps(reference: Path, actual: Path) -> None:
     assert actual_metadata == expected_metadata
 
 
+def _snapshot(root: Path) -> dict[str, tuple[str, int, str]]:
+    snapshot = {}
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root).as_posix()
+        mode = path.lstat().st_mode
+        if path.is_symlink():
+            snapshot[relative] = ("link", mode, os.readlink(path))
+        elif path.is_dir():
+            snapshot[relative] = ("directory", mode, "")
+        else:
+            snapshot[relative] = ("file", mode, hashlib.sha256(path.read_bytes()).hexdigest())
+    return snapshot
+
+
+def _make_read_only(root: Path) -> None:
+    for path in sorted(root.rglob("*"), reverse=True):
+        if not path.is_symlink():
+            try:
+                path.chmod(path.stat().st_mode & ~0o222)
+            except OSError:
+                pass
+    try:
+        root.chmod(root.stat().st_mode & ~0o222)
+    except OSError:
+        pass
+
+
+def _make_writable(root: Path) -> None:
+    for path in sorted(root.rglob("*"), reverse=True):
+        if not path.is_symlink():
+            try:
+                path.chmod(path.stat().st_mode | (0o700 if path.is_dir() else 0o600))
+            except OSError:
+                pass
+    try:
+        root.chmod(root.stat().st_mode | 0o700)
+    except OSError:
+        pass
+
+
 class InstalledTests(unittest.TestCase):
     def test_archive_survives_two_moves_offline(self):
         target = TARGETS[(platform.system(), platform.machine())]
@@ -136,6 +179,7 @@ class InstalledTests(unittest.TestCase):
             self.assertEqual(first_results["doctor"]["dependencies"], second_results["doctor"]["dependencies"])
             _compare_maps(wheel_output, first_results["output"])
             _compare_maps(wheel_output, second_results["output"])
+            self._assert_failures_leave_read_only_install_unchanged(second, root)
 
     def _run_at(
         self,
@@ -172,6 +216,96 @@ class InstalledTests(unittest.TestCase):
         self.assertLessEqual(abs(calculation["estimate"] - wheel_calculation["estimate"]), 1e-12)
         _run(launcher, ["map", "--seed", "42", "--output-dir", str(output)], cwd, env)
         return {"calculate": calculation, "doctor": doctor, "output": output, "metadata": json.loads((output / "metadata.json").read_text())}
+
+    def _assert_failures_leave_read_only_install_unchanged(self, installation: Path, temp_root: Path) -> None:
+        _make_read_only(installation)
+        try:
+            self._check_read_only_failures(installation, temp_root)
+        finally:
+            _make_writable(installation)
+
+    def _check_read_only_failures(self, installation: Path, temp_root: Path) -> None:
+        before = _snapshot(installation)
+        runtime = installation / "runtime"
+        launcher = installation / "bin" / ("portable-geo-spike.exe" if platform.system() == "Windows" else "portable-geo-spike")
+        python = _python_executable(runtime)
+        cwd = temp_root / "failure check cwd"
+        cache = temp_root / "failure check cache"
+        output = temp_root / "quoted output 雪 and spaces"
+        cwd.mkdir()
+        env = _environment(temp_root, cache)
+        native = _native_probe(python, env)
+        env.update(PROJ_DATA=str(native["proj_data"]), PROJ_LIB=str(native["proj_data"]), GDAL_DATA=str(native["gdal_data"]))
+
+        quoted = subprocess.run(
+            [str(launcher), "map", "--seed", "42", "--output-dir", str(output)],
+            cwd=cwd,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        self.assertTrue(json.loads(quoted.stdout))
+        self.assertEqual(quoted.stderr, "")
+        self.assertTrue((output / "elevation.tif").is_file())
+
+        failed = subprocess.run(
+            [str(launcher), "calculate", "--seed", "42", "--samples", "0"],
+            cwd=cwd,
+            env=env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn("invalid worker request", failed.stderr)
+
+        cancel_output = temp_root / "cancelled map"
+        command = [str(launcher), "map", "--seed", "42", "--width", "1024", "--height", "1024", "--output-dir", str(cancel_output)]
+        options = {"cwd": cwd, "env": env, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+        if os.name == "nt":
+            process = subprocess.Popen(command, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP, **options)
+        else:
+            process = subprocess.Popen(command, start_new_session=True, **options)
+        process_group = process.pid
+        deadline = time.monotonic() + 15
+        raster = cancel_output / "elevation.tif"
+        while process.poll() is None and not raster.is_file() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        if process.poll() is not None or not raster.is_file():
+            if os.name == "nt":
+                process.kill()
+            else:
+                os.killpg(process_group, signal.SIGKILL)
+            process.communicate()
+            self.fail("map did not reach a cancellable phase")
+        if os.name == "nt":
+            process.send_signal(signal.CTRL_BREAK_EVENT)
+        else:
+            os.killpg(process_group, signal.SIGINT)
+        try:
+            stdout, stderr = process.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                process.kill()
+            else:
+                os.killpg(process_group, signal.SIGKILL)
+            stdout, stderr = process.communicate()
+            self.fail(f"cancelled map did not exit: {stdout}{stderr}")
+        self.assertNotEqual(process.returncode, 0)
+        self.assertTrue(stdout or stderr)
+        if os.name != "nt":
+            orphan_deadline = time.monotonic() + 3
+            while time.monotonic() < orphan_deadline:
+                try:
+                    os.killpg(process_group, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.02)
+            else:
+                self.fail(f"cancelled process group {process_group} still has processes")
+
+        self.assertEqual(_snapshot(installation), before)
 
 
 if __name__ == "__main__":
