@@ -18,7 +18,7 @@ fn main() {
     let mut command = Command::new(python);
     command.arg("-I").arg("-B").arg("-m").arg("portable_geo_spike");
     command.args(env::args_os().skip(1));
-    for key in ["PYTHONHOME", "PYTHONPATH"] {
+    for key in ["PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE", "__PYVENV_LAUNCHER__"] {
         command.env_remove(key);
     }
     let status = command.status().unwrap_or_else(|error| fail(format!("could not start bundled Python: {error}")));

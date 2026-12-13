@@ -36,7 +36,18 @@ class RuntimeTests(unittest.TestCase):
             self.assertTrue(Path(value).resolve().is_relative_to(runtime.resolve()), value)
 
         launcher = staging / "bin" / ("portable-geo-spike.exe" if platform.system() == "Windows" else "portable-geo-spike")
-        doctor = json.loads(subprocess.check_output([str(launcher), "doctor", "--json"], cwd=ROOT.parent, env=dict(os.environ, PYTHONPATH="/invalid", PYTHONHOME="/invalid"), text=True))
+        doctor = json.loads(subprocess.check_output(
+            [str(launcher), "doctor", "--json"],
+            cwd=ROOT.parent,
+            env=dict(
+                os.environ,
+                PYTHONPATH="/invalid",
+                PYTHONHOME="/invalid path/python",
+                PYTHONEXECUTABLE="/invalid path/python",
+                __PYVENV_LAUNCHER__="/invalid path/python",
+            ),
+            text=True,
+        ))
         installed_distribution = json.loads(subprocess.check_output(
             [str(python), "-I", "-c", "import importlib.metadata as m, json, pathlib, sys; d=m.distribution(sys.argv[1]); print(json.dumps({'name': d.metadata['Name'], 'version': d.version, 'direct_url': (pathlib.Path(d._path) / 'direct_url.json').exists()}))", wheel_name],
             text=True,
