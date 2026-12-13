@@ -152,7 +152,7 @@ Read brief §4–7.
 
     Verify: Inspect workflow conditions for PR, dispatch, unauthorized tag and authorized tag. Only the last may reach publishers. A build-only rehearsal reaches neither publisher. Compare each job input to the tested manifest and reject altered bytes.
 
-- [ ] **7.2 Registry rehearsal and retry instructions are reproducible.** Document owner, name availability, registration, environment approval, OIDC setup and TestPyPI rehearsal in README.md. For registry tests fetch the exact project wheel from the intended index, verify its digest and use pre-resolved PyPI dependency wheels. Recover partial releases by comparing remote hashes and retrying missing files only. Require a new version on mismatch.
+- [x] **7.2 Registry rehearsal and retry instructions are reproducible.** Document owner, name availability, registration, environment approval, OIDC setup and TestPyPI rehearsal in README.md. For registry tests fetch the exact project wheel from the intended index, verify its digest and use pre-resolved PyPI dependency wheels. Recover partial releases by comparing remote hashes and retrying missing files only. Require a new version on mismatch.
 
     Verify: Check README commands against workflow environment names and artifact paths. With authorization verify downloaded registry files and installed commands on each target. Never rebuild for a retry.
 
