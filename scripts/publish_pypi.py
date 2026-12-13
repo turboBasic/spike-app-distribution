@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a successful TestPyPI release run and its promotion bundle."""
+"""Validate TestPyPI release runs and their promotion bundles."""
 
 import argparse
 import hashlib
@@ -21,6 +21,7 @@ REQUIRED_SOURCE_JOBS = (
     "TestPyPI install smoke (linux-amd64)",
     "TestPyPI install smoke (windows-amd64)",
 )
+REQUIRED_SMOKE_RECOVERY_JOBS = ("aggregate", "TestPyPI wheel publisher")
 TARGETS = {
     "darwin-arm64": "macosx_13_0_arm64",
     "linux-amd64": "manylinux_2_28_x86_64",
@@ -42,17 +43,19 @@ def validate_source(
     repository: str,
     source_run_id: int,
     tag: str,
-    dispatch_ref: str,
-    dispatch_sha: str,
+    dispatch_ref: str | None,
+    dispatch_sha: str | None,
     run: dict[str, object],
     workflow: dict[str, object],
     artifact_response: dict[str, object],
     jobs_response: dict[str, object],
+    *,
+    smoke_recovery: bool = False,
 ) -> tuple[str, str]:
     match = TAG_PATTERN.fullmatch(tag)
     if not match:
         raise ValueError(f"tag must be strict vX.Y.Z: {tag}")
-    if dispatch_ref != f"refs/tags/{tag}":
+    if not smoke_recovery and dispatch_ref != f"refs/tags/{tag}":
         raise ValueError("dispatch ref must be the requested version tag")
     if run.get("id") != source_run_id:
         raise ValueError("GitHub API returned a different source run")
@@ -62,18 +65,19 @@ def validate_source(
         raise ValueError("source run did not use release.yml")
     if run.get("event") != "push" or run.get("head_branch") != tag:
         raise ValueError("source run was not a push for the requested tag")
-    if run.get("status") != "completed" or run.get("conclusion") != "success":
+    if run.get("status") != "completed" or (not smoke_recovery and run.get("conclusion") != "success"):
         raise ValueError("source release run did not complete successfully")
     head_sha = run.get("head_sha")
     if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40,64}", head_sha):
         raise ValueError("source run is missing a valid commit SHA")
-    if dispatch_sha != head_sha:
+    if not smoke_recovery and dispatch_sha != head_sha:
         raise ValueError("dispatch tag does not resolve to the source run commit SHA")
 
     jobs = jobs_response.get("jobs")
     if not isinstance(jobs, list):
         raise ValueError("source run job list is invalid")
-    for expected_name in REQUIRED_SOURCE_JOBS:
+    required_jobs = REQUIRED_SMOKE_RECOVERY_JOBS if smoke_recovery else REQUIRED_SOURCE_JOBS
+    for expected_name in required_jobs:
         matches = [job for job in jobs if isinstance(job, dict) and job.get("name") == expected_name]
         if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
             raise ValueError(f"source run job did not succeed: {expected_name}")
@@ -291,6 +295,30 @@ def _validate_source_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _validate_smoke_source_command(args: argparse.Namespace) -> int:
+    try:
+        artifact_name, head_sha = validate_source(
+            args.repository,
+            args.source_run_id,
+            args.tag,
+            None,
+            None,
+            _read_json(args.run),
+            _read_json(args.workflow),
+            _read_json(args.artifacts),
+            _read_json(args.jobs),
+            smoke_recovery=True,
+        )
+    except (OSError, ValueError) as error:
+        print(f"source validation failed: {error}", file=sys.stderr)
+        return 1
+    if args.output:
+        args.output.write_text(f"artifact_name={artifact_name}\nhead_sha={head_sha}\n")
+    else:
+        print(json.dumps({"artifact_name": artifact_name, "head_sha": head_sha}))
+    return 0
+
+
 def _validate_bundle_command(args: argparse.Namespace) -> int:
     try:
         wheels = validate_bundle(args.bundle_dir, args.tag, args.wheel_dir)
@@ -353,6 +381,16 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--jobs", type=Path, required=True)
     source.add_argument("--output", type=Path)
     source.set_defaults(handler=_validate_source_command)
+    recovery = commands.add_parser("validate-smoke-source")
+    recovery.add_argument("--repository", required=True)
+    recovery.add_argument("--source-run-id", type=int, required=True)
+    recovery.add_argument("--tag", required=True)
+    recovery.add_argument("--run", type=Path, required=True)
+    recovery.add_argument("--workflow", type=Path, required=True)
+    recovery.add_argument("--artifacts", type=Path, required=True)
+    recovery.add_argument("--jobs", type=Path, required=True)
+    recovery.add_argument("--output", type=Path)
+    recovery.set_defaults(handler=_validate_smoke_source_command)
     bundle = commands.add_parser("validate-bundle")
     bundle.add_argument("--bundle-dir", type=Path, required=True)
     bundle.add_argument("--tag", required=True)

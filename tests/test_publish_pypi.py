@@ -81,6 +81,31 @@ class PublishPypiSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source run commit SHA"):
             validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", "b" * 40, *_source_records())
 
+    def test_accepts_smoke_recovery_from_failed_smokes_and_preserves_aggregate_identity(self):
+        records = _source_records()
+        records[0]["conclusion"] = "failure"
+        records[3]["jobs"].append({"name": "aggregate", "status": "completed", "conclusion": "success"})
+        for job in records[3]["jobs"]:
+            if job["name"].startswith("TestPyPI install smoke"):
+                job["conclusion"] = "failure"
+        artifact_name, head_sha = validate_source(
+            REPOSITORY, RUN_ID, TAG, None, None, *records, smoke_recovery=True
+        )
+        self.assertEqual(artifact_name, f"portable-python-release-{TAG}-{HEAD_SHA}")
+        self.assertEqual(head_sha, HEAD_SHA)
+
+    def test_smoke_recovery_requires_successful_aggregate_and_publisher(self):
+        for name in ("aggregate", "TestPyPI wheel publisher"):
+            records = _source_records()
+            records[0]["conclusion"] = "failure"
+            records[3]["jobs"].append({"name": "aggregate", "status": "completed", "conclusion": "success"})
+            if name == "aggregate":
+                records[3]["jobs"][-1]["conclusion"] = "failure"
+            else:
+                records[3]["jobs"][0]["conclusion"] = "failure"
+            with self.subTest(job=name), self.assertRaises(ValueError):
+                validate_source(REPOSITORY, RUN_ID, TAG, None, None, *records, smoke_recovery=True)
+
 
 
 class PublishPypiBundleTests(unittest.TestCase):
