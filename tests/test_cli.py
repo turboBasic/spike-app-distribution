@@ -1,11 +1,15 @@
 import json
 import os
+import platform
 import shutil
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from scripts.build import TARGETS
 
 
 class CliTests(unittest.TestCase):
@@ -13,21 +17,25 @@ class CliTests(unittest.TestCase):
     def setUpClass(cls):
         cls.root = Path("tmp/build/development-install").resolve()
         shutil.rmtree(cls.root, ignore_errors=True)
-        subprocess.run(["uv", "pip", "install", "--python", ".venv/bin/python", "--target", str(cls.root), "."], check=True, capture_output=True)
+        cls.python = Path(sys.executable).resolve()
+        subprocess.run(["uv", "pip", "install", "--python", str(cls.python), "--target", str(cls.root), "."], check=True, capture_output=True)
         cls.worker_dir = cls.root / "portable_geo_spike" / "bin"
-        cls.worker_dir.mkdir(parents=True)
+        cls.worker_dir.mkdir(parents=True, exist_ok=True)
         name = "geo-worker.exe" if os.name == "nt" else "geo-worker"
-        shutil.copy2(Path("tmp/build/darwin-arm64/geo-worker"), cls.worker_dir / name)
+        target = TARGETS[(platform.system(), platform.machine())]
+        shutil.copy2(Path("tmp/build") / target / name, cls.worker_dir / name)
         if os.name != "nt":
             (cls.worker_dir / name).chmod(0o755)
-        cls.python = Path(".venv/bin/python").resolve()
+        scripts = "Scripts" if os.name == "nt" else "bin"
+        command = "portable-geo-spike.exe" if os.name == "nt" else "portable-geo-spike"
+        cls.command = cls.root / scripts / command
         cls.env = {**os.environ, "PYTHONPATH": str(cls.root), "PYTHONNOUSERSITE": "1"}
 
     def run_cli(self, *args):
         return subprocess.run([str(self.python), "-m", "portable_geo_spike", *args], env=self.env, text=True, capture_output=True)
 
     def run_script(self, *args):
-        return subprocess.run([str(self.root / "bin/portable-geo-spike"), *args], env=self.env, text=True, capture_output=True)
+        return subprocess.run([str(self.command), *args], env=self.env, text=True, capture_output=True)
 
     def test_module_version_and_calculate(self):
         version = self.run_cli("--version")
