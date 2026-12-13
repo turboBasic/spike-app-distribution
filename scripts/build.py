@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Build both native executables once for the current host."""
 
-import argparse
 import hashlib
 import json
 import platform
@@ -25,13 +24,14 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build(output: Path) -> dict[str, object]:
+def build() -> dict[str, object]:
     host = (platform.system(), platform.machine())
     try:
         target = TARGETS[host]
     except KeyError as error:
         raise RuntimeError(f"unsupported build host: {host[0]}/{host[1]}") from error
 
+    output = ROOT / "tmp/build" / target
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["cargo", "build", "--locked", "--release", "--manifest-path", str(ROOT / "native/Cargo.toml"), "--bin", "geo-worker", "--bin", "standalone-launcher"],
@@ -75,13 +75,8 @@ def _project_version() -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, help="build output directory (default: tmp/build/<target>)")
-    args = parser.parse_args()
-    target = TARGETS.get((platform.system(), platform.machine()), "unsupported")
-    output = args.output or ROOT / "tmp/build" / target
     try:
-        print(json.dumps(build(output), indent=2))
+        print(json.dumps(build(), indent=2))
     except (OSError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         print(f"build failed: {error}", file=sys.stderr)
         return 1
