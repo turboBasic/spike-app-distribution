@@ -126,7 +126,7 @@ else:
         for line in maps:
             parts = line.split()
             if len(parts) >= 6 and parts[-1].startswith("/"):
-            loaded.append(re.sub(r"\\\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), parts[-1]))
+                loaded.append(re.sub(r"\\\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), parts[-1]))
 
 native_libraries = [
     path for path in set(loaded)
