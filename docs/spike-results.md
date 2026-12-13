@@ -1,20 +1,20 @@
 # Portable Python spike results
 
-Initial evidence status on 2026-12-13: `NOT RUN` means no implementation evidence has been collected yet. The Linux artifact's WSL2 run is tracked separately from native Linux.
+Evidence updated 2026-12-13. `PASS` is limited to the named host and collected evidence below; `NOT RUN` is not a pass. The Linux artifact's WSL2 run is tracked separately from native Linux.
 
 | Acceptance check | macOS ARM64 | Ubuntu/Linux AMD64 | Windows AMD64 | WSL2 Ubuntu AMD64 |
 |---|---|---|---|---|
-| Fresh uv wheel install; command, worker, calculate/map/doctor; wheel-only dependencies | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Standalone archive runs without external Python, uv, Rust, Git, GDAL, PROJ or GEOS | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Offline standalone output and semantic equivalence with wheel | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Relocation twice, Unicode/space paths, unrelated cwd, original removed | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Read-only installation with writable output/cache | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Worker malformed input, failure, timeout, missing binary, forwarding, interrupt and cleanup | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Geospatial operations, dependency/native versions and environment conflict investigation | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
-| Archive names, checksums, modes, wheel tags and shared worker hashes | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| Fresh uv wheel install; command, worker, calculate/map/doctor; wheel-only dependencies | PASS | NOT RUN | NOT RUN | NOT RUN |
+| Standalone archive runs without external Python, uv, Rust, Git, GDAL, PROJ or GEOS | PASS | NOT RUN | NOT RUN | NOT RUN |
+| Offline standalone output and semantic equivalence with wheel | PASS | NOT RUN | NOT RUN | NOT RUN |
+| Relocation twice, Unicode/space paths, unrelated cwd, original removed | PASS | NOT RUN | NOT RUN | NOT RUN |
+| Read-only installation with writable output/cache | PASS | NOT RUN | NOT RUN | NOT RUN |
+| Worker malformed input, failure, timeout, missing binary, forwarding, interrupt and cleanup | PASS | NOT RUN | NOT RUN | NOT RUN |
+| Geospatial operations, dependency/native versions and environment conflict investigation | PASS | NOT RUN | NOT RUN | NOT RUN |
+| Archive names, checksums, modes, wheel tags and shared worker hashes | PASS | NOT RUN | NOT RUN | NOT RUN |
 | mise install from a real release, map execution and pin/upgrade | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
 | Linux artifact run under WSL2 Ubuntu AMD64 | NOT RUN | N/A | N/A | NOT RUN |
-| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
+| Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PASS | NOT RUN | NOT RUN | NOT RUN |
 
 ## Phase 1 build-input evidence
 
@@ -71,3 +71,22 @@ Local verification: `yq` parsed `release.yml`; the documented flags, environment
 `README.md` now covers the local native build, archive extraction and checksum, optional PATH setup, uv install/upgrade/uninstall, map invocation, platform troubleshooting, unsigned macOS and Windows warnings, mise release configuration, and WSL2 offline reproduction. The mise example uses a pinned version, per-platform full `asset_pattern`, `strip_components = 1`, and `bin_path = "bin"`. Current mise documentation confirms those options and their interaction; no real release asset was available to exercise the configuration.
 
 Local verification passed on Darwin ARM64/macOS 27.2.1: `mise exec -- uv run --locked --no-sync python -m unittest discover -s tests -p test_installed.py` (archive extracted outside the checkout, moved twice, exercised offline, and compared to wheel output) and the corresponding `test_uv_install.py` command (temporary uv tool home outside the checkout, version, doctor, calculate and map). The test evidence is under `tmp/evidence/darwin-arm64/`. Real mise installation, asset selection, map invocation, upgrade across two releases and independent WSL2 checks are **NOT RUN** because no authorized release or WSL host is available. Reproduce them using the README steps and attach release hashes and command logs before claiming support.
+
+## Phase 7.4 results and recommendation
+
+The eleven acceptance checks above are the brief’s §5 list. Darwin ARM64 PASS entries are supported by local wheel/archive tests and retained evidence under `tmp/evidence/darwin-arm64/`; those results are sanitized-host evidence, not a clean-OS image. Linux AMD64, Windows AMD64 and independent WSL2 remain **NOT RUN**. The mise-from-release row remains **NOT RUN** on every target. No GitHub Release, PyPI or TestPyPI publication was attempted. Workflow dispatch, protected-environment approvals, OIDC, publisher artifact tampering and remote retry behavior are **NOT RUN**; reproduce only after release authorization and environment setup.
+
+The measured native host was Darwin ARM64, `macOS-27.2.1-arm64-arm-64bit-Mach-O`, CPython 3.13.18, uv 0.13.14, Rust/Cargo 1.100.1, mise 2026.12.6, application 0.1.0, PBS 3.13.18 release 20261211. Runtime dependency versions were matplotlib 3.11.2, NumPy 2.5.5, Pydantic 2.14.4, pyproj 3.8.0, rasterio 1.5.2, Shapely 2.2.0, GDAL 3.12.2, PROJ 9.8.1 and GEOS 3.14.1. See `tmp/evidence/darwin-arm64/versions.txt` and `ci-evidence.json` for captured values.
+
+| Darwin artifact | Compressed bytes | Expanded file bytes | SHA-256 |
+|---|---:|---:|---|
+| `portable_geo_spike-0.1.0-py3-none-macosx_13_0_arm64.whl` | 239,648 | 576,877 | `b23a87fc234f5c68c80a7adc96ec7456aaa3c5a103fa51dd5124c2fd5b6e839f` |
+| `portable-geo-spike-0.1.0-darwin-arm64.tar.gz` | 79,752,143 | 246,412,289 | `3d404cba68fbf7ab7cbc55c1ebe2d5687c68e8d45a77bb437c5071e24f20b92b` |
+
+The archive’s extracted staging tree used 258,928 KiB on this APFS volume. Example files were `elevation-map.png` (246,044 bytes, SHA-256 `82ad0ccbaee7a62d6a132d29f144e52baee468d2caed03f593308bb679fac586`), `elevation.tif` (65,962 bytes, SHA-256 `530a32cb59ec5d8c18809fc6aedaf3940e25205a1d2afefa34b117808073adbd`) and `metadata.json` (353 bytes, SHA-256 `154b417b6ca4aeeb6ed6d9dc1ff7576262a5157cc3f27853e3825b0993658cbb`). Build timing samples from the local native sequence were: cold host sync 31 s, preflight 10 s, Rust release build 13 s, Cargo tests 12 s, wheel build 4 s, staging/package 62 s, staged runtime tests 76 s, archive tests 32 s, relocation tests 67 s and uv wheel install 43 s. The Rust build + wheel build + staging/package commands took 79 s total, excluding preflight and verification. A separate launcher `--version` probe from `/tmp` took 8.4 s on the first cold launch and a 1.53 s median across seven launches; these are informational measurements from one machine, not performance guarantees.
+
+The tested host was macOS 27.2.1 only. The wheel filename declares a macOS 13.0 ARM64 deployment target, but no older macOS host was tested. Linux wheel metadata declares manylinux 2.28 x86_64, but no Linux/glibc floor was exercised here. Windows has no tested OS baseline. Do not claim support below the actual tested host versions based on tags or runner labels alone. No implementation failures were observed in the local checks recorded above; unrun platform and publishing checks are gaps, not passing results. The direct manual extraction example was also run from `/tmp` on Darwin: version and doctor passed, calculate returned 3.1356 for seed 42 / 100000 samples, and map wrote all three expected files under a path with spaces. Reproduce that check with the README commands and preserve its output before claiming manual installation on other targets.
+
+**Recommendation: validated with constraints.** The wheel, bundled runtime archive, offline operation, relocation, read-only behavior and map output passed locally on Darwin ARM64. This does not validate the planned three-target distribution: Linux, Windows, WSL2, real-release mise installation and registry publication still need their documented reproduction runs. Minimal remediation is to run the existing native matrix, perform independent WSL2 and real-release mise checks, then record those hashes and logs before enabling protected publishers.
+
+Phase-boundary review: **ACCEPT WITH FINDINGS**. Task 7.1’s build-only `workflow_dispatch` rehearsal was not run, and task 7.3’s real-release mise and independent WSL2 checks were not run. The review requires both tasks to remain unchecked until their Verify evidence exists. Those checks require external workflows or artifacts that this run is explicitly not authorized to execute or publish. Task 7.2’s registry rehearsal remains accurately recorded as **NOT RUN** because upload authorization and registry setup are absent. No external check was substituted with a local claim; Phase 7 and this plan remain in progress.
