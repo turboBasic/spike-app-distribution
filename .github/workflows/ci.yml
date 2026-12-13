@@ -123,13 +123,17 @@ jobs:
             docker pull "$manylinux_image"
             start=$(date +%s)
             docker run --rm \
+              --user "$(id -u):$(id -g)" \
               -v "$GITHUB_WORKSPACE:/project" \
               -v "$CARGO_HOME:/cargo" \
               -w /project \
               -e CARGO_HOME=/cargo \
+              -e RUSTUP_HOME=/cargo/rustup \
+              -e HOME=/tmp/container-home \
               -e CARGO_TARGET_DIR=/project/native/target \
               "$manylinux_image" \
               bash -euo pipefail -c '
+                mkdir -p "$HOME"
                 curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1
                 export PATH="$CARGO_HOME/bin:$PATH"
                 getconf GNU_LIBC_VERSION | grep -q "^glibc 2\\.28$"
