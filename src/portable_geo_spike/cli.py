@@ -8,6 +8,7 @@ from pathlib import Path
 
 import matplotlib
 import numpy
+import pydantic
 import pyproj
 import rasterio
 import shapely
@@ -57,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
                 "platform": platform.platform(),
                 "dependencies": {
                     "matplotlib": matplotlib.__version__, "numpy": numpy.__version__,
+                    "pydantic": pydantic.__version__,
                     "pyproj": pyproj.__version__, "rasterio": rasterio.__version__,
                     "shapely": shapely.__version__,
                     "gdal": rasterio.__gdal_version__, "proj": pyproj.proj_version_str,
