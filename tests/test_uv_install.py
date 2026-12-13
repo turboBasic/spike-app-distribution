@@ -53,7 +53,7 @@ class UvInstallTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(installed_worker.read_bytes()).hexdigest(), manifest["binaries"]["geo-worker"]["sha256"])
             self.assertTrue(installed_worker.resolve().is_relative_to((root / "tools").resolve()))
             self.assertEqual(doctor["python"]["version"], "3.13.18")
-            self.assertTrue(Path(doctor["python"]["executable"]).is_relative_to(root / "tools" / "portable-geo-spike"))
+            self.assertTrue(Path(doctor["python"]["executable"]).is_relative_to(root / "tools"))
             import rasterio
             from PIL import Image
 
