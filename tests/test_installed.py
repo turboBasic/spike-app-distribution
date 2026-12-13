@@ -126,12 +126,14 @@ else:
         for line in maps:
             parts = line.split()
             if len(parts) >= 6 and parts[-1].startswith("/"):
-                loaded.append(re.sub(r"\\\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), parts[-1]))
+            loaded.append(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), parts[-1]))
 
 native_libraries = [
     path for path in set(loaded)
     if any(token in pathlib.Path(path).name.lower() for token in ("gdal", "proj", "geos"))
 ]
+if os.name != "nt" and sys.platform != "darwin":
+    native_libraries.extend([path for path in (pyproj._crs.__file__, rasterio._base.__file__, shapely.lib.__file__) if any(token in pathlib.Path(path).name.lower() for token in ("gdal", "proj", "geos"))])
 print(json.dumps({
     "proj_data": pyproj.datadir.get_data_dir(),
     "gdal_data": rasterio._env.GDALDataFinder().search(),

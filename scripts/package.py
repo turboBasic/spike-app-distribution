@@ -282,7 +282,7 @@ def package(target: str | None = None) -> Path:
     install_env.pop("VIRTUAL_ENV", None)
     install_env.pop("PYTHONHOME", None)
     install_env.pop("PYTHONPATH", None)
-    install_env["PYTHONUTF8"] = "1"
+    install_env["UV_NO_PROGRESS"] = "1"
     subprocess.run(
         ["uv", "pip", "install", "--python", str(python), "--break-system-packages", "--only-binary", ":all:", "--require-hashes", "-r", str(requirements)],
         cwd=build,
