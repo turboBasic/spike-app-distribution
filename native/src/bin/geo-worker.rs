@@ -41,7 +41,10 @@ struct ErrorDetail {
 fn error(code: &'static str, message: impl Into<String>) -> ErrorResponse {
     ErrorResponse {
         protocol_version: PROTOCOL_VERSION,
-        error: ErrorDetail { code, message: message.into() },
+        error: ErrorDetail {
+            code,
+            message: message.into(),
+        },
     }
 }
 
@@ -58,39 +61,62 @@ fn calculate(seed: u64, samples: u64) -> f64 {
 }
 
 fn handle(input: &[u8]) -> Result<Response, ErrorResponse> {
-    let request: Request = serde_json::from_slice(input)
-        .map_err(|e| error("invalid_json", e.to_string()))?;
+    let request: Request =
+        serde_json::from_slice(input).map_err(|e| error("invalid_json", e.to_string()))?;
     if request.protocol_version != PROTOCOL_VERSION {
         return Err(error("unsupported_version", "protocol_version must be 1"));
     }
     if request.operation != "calculate" {
         return Err(error("unknown_operation", "operation must be calculate"));
     }
-    let seed = request.seed.ok_or_else(|| error("invalid_request", "seed is required"))?;
-    let samples = request.samples.ok_or_else(|| error("invalid_request", "samples is required"))?;
+    let seed = request
+        .seed
+        .ok_or_else(|| error("invalid_request", "seed is required"))?;
+    let samples = request
+        .samples
+        .ok_or_else(|| error("invalid_request", "samples is required"))?;
     if !(MIN_SAMPLES..=MAX_SAMPLES).contains(&samples) {
-        return Err(error("invalid_samples", "samples must be between 1 and 10000000"));
+        return Err(error(
+            "invalid_samples",
+            "samples must be between 1 and 10000000",
+        ));
     }
-    Ok(Response { protocol_version: PROTOCOL_VERSION, operation: "calculate", seed, samples, estimate: calculate(seed, samples) })
+    Ok(Response {
+        protocol_version: PROTOCOL_VERSION,
+        operation: "calculate",
+        seed,
+        samples,
+        estimate: calculate(seed, samples),
+    })
 }
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("{}", env!("CARGO_PKG_VERSION"));
+        println!("{}", env!("PORTABLE_GEO_SPIKE_VERSION"));
         return;
     }
     let mut input = Vec::new();
-    let result = io::stdin().take((MAX_REQUEST_BYTES + 1) as u64).read_to_end(&mut input);
+    let result = io::stdin()
+        .take((MAX_REQUEST_BYTES + 1) as u64)
+        .read_to_end(&mut input);
     let response = match result {
         Err(e) => Err(error("io_error", e.to_string())),
-        Ok(_) if input.len() > MAX_REQUEST_BYTES => Err(error("request_too_large", "request exceeds 4096 bytes")),
+        Ok(_) if input.len() > MAX_REQUEST_BYTES => {
+            Err(error("request_too_large", "request exceeds 4096 bytes"))
+        }
         Ok(_) => handle(&input),
     };
     match response {
-        Ok(response) => println!("{}", serde_json::to_string(&response).expect("serialize response")),
+        Ok(response) => println!(
+            "{}",
+            serde_json::to_string(&response).expect("serialize response")
+        ),
         Err(response) => {
             eprintln!("{}", response.error.message);
-            println!("{}", serde_json::to_string(&response).expect("serialize error"));
+            println!(
+                "{}",
+                serde_json::to_string(&response).expect("serialize error")
+            );
             std::process::exit(2);
         }
     }
@@ -118,10 +144,25 @@ mod tests {
     #[test]
     fn validates_protocol_and_sample_boundaries() {
         assert_eq!(handle(b"{").unwrap_err().error.code, "invalid_json");
-        assert_eq!(handle(&request("other", 1, 0, 1)).unwrap_err().error.code, "unknown_operation");
-        assert_eq!(handle(&request("calculate", 2, 0, 1)).unwrap_err().error.code, "unsupported_version");
+        assert_eq!(
+            handle(&request("other", 1, 0, 1)).unwrap_err().error.code,
+            "unknown_operation"
+        );
+        assert_eq!(
+            handle(&request("calculate", 2, 0, 1))
+                .unwrap_err()
+                .error
+                .code,
+            "unsupported_version"
+        );
         for samples in [0, 10_000_001] {
-            assert_eq!(handle(&request("calculate", 1, 0, samples)).unwrap_err().error.code, "invalid_samples");
+            assert_eq!(
+                handle(&request("calculate", 1, 0, samples))
+                    .unwrap_err()
+                    .error
+                    .code,
+                "invalid_samples"
+            );
         }
         assert!(handle(&request("calculate", 1, 0, 1)).is_ok());
         assert!(handle(&request("calculate", 1, 0, 10_000_000)).is_ok());
