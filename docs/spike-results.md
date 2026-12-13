@@ -1,17 +1,17 @@
 # Portable Python spike results
 
-Evidence updated 2026-12-13. `PASS` is limited to the named host and collected evidence below; `NOT RUN` is not a pass. The Linux artifact's WSL2 run is tracked separately from native Linux.
+Evidence updated 2026-12-13. `PASS` is limited to the named host and collected evidence below; `PARTIAL` means only the explicitly named subchecks passed; `NOT RUN` is not a pass. The Linux artifact's WSL2 run is tracked separately from native Linux.
 
 | Acceptance check | macOS ARM64 | Ubuntu/Linux AMD64 | Windows AMD64 | WSL2 Ubuntu AMD64 |
 |---|---|---|---|---|
 | Fresh uv wheel install; command, worker, calculate/map/doctor; wheel-only dependencies | PASS | PASS | PASS | NOT RUN |
 | Standalone archive runs without external Python, uv, Rust, Git, GDAL, PROJ or GEOS | PASS | PASS | PASS | PASS (v0.1.0) |
 | Offline standalone output and semantic equivalence with wheel | PASS | PASS | PASS | NOT RUN |
-| Relocation twice, Unicode/space paths, unrelated cwd, original removed | PASS | PASS | PASS | PASS (v0.1.0) |
+| Relocation twice, Unicode/space paths, unrelated cwd, original removed | PASS | PASS | PASS | Partial: one relocation passed with v0.1.0; second relocation NOT RUN |
 | Read-only installation with writable output/cache | PASS | PASS | PASS | NOT RUN |
 | Worker malformed input, failure, timeout, missing binary, forwarding, interrupt and cleanup | PASS | PASS | PASS | NOT RUN |
-| Geospatial operations, dependency/native versions and environment conflict investigation | PASS | PASS | PASS | PASS (v0.1.0 checks) |
-| Archive names, checksums, modes, wheel tags and shared worker hashes | PASS | PASS | PASS | PASS (v0.1.0 checksum) |
+| Geospatial operations, dependency/native versions and environment conflict investigation | PASS | PASS | PASS | Partial: v0.1.0 doctor/map checks passed; environment-conflict investigation NOT RUN |
+| Archive names, checksums, modes, wheel tags and shared worker hashes | PASS | PASS | PASS | Partial: v0.1.0 archive checksum passed; wheel tags and shared-worker hashes NOT RUN |
 | mise install from a real release, map execution and pin/upgrade | PASS (0.1.0→0.2.0) | PASS (0.1.0→0.2.0) | PASS (0.1.0→0.2.0) | NOT RUN |
 | Linux artifact run under WSL2 Ubuntu AMD64 | N/A | N/A | N/A | PASS (v0.1.0) |
 | Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PASS | PASS | PASS | Partial; expansion size and timing NOT RUN |
@@ -23,8 +23,8 @@ The dependency lock targets CPython 3.13 only. Native preflight pins CPython 3.1
 | Target | PBS install_only SHA-256 | Preflight |
 |---|---|---|
 | macOS ARM64 | `137a78fae17e63f1e099bb4efb721bcdd71325ad56bb2d548611a641e794f26f` | PASS: CPython 3.13.18, Darwin/arm64; locked runtime installed with wheels only |
-| Ubuntu/Linux AMD64 | `edb354775570823a7f1e9beb417e53fa74463e194540178808eb6392bce02277` | NOT RUN: no native Linux host available |
-| Windows AMD64 | `b2beeb6595d743546592a04c476f80b0f840073c04f281993b07499f7c80fa9e` | NOT RUN: no native Windows host available |
+| Ubuntu/Linux AMD64 | `edb354775570823a7f1e9beb417e53fa74463e194540178808eb6392bce02277` | PASS in later Ubuntu 24.04 matrix run 49128430459 |
+| Windows AMD64 | `b2beeb6595d743546592a04c476f80b0f840073c04f281993b07499f7c80fa9e` | PASS in later Windows 2022 and 2025 matrix runs; see run 49128430459 |
 
 Reproduce the available-host check with `uv run --locked --no-sync python scripts/preflight.py --target darwin-arm64`. It verifies the downloaded archive digest before extraction, probes OS/CPU/Python, then runs `uv sync --locked --no-install-project --no-build` against that interpreter. The lock resolved direct dependencies matplotlib 3.11.2, NumPy 2.5.5, Pydantic 2.14.4, pyproj 3.8.0, rasterio 1.5.2 and Shapely 2.2.0. Preflight JSON and the uv install log are written under `tmp/evidence/darwin-arm64/`.
 
@@ -50,7 +50,7 @@ Separately, the existing local Darwin wheel and archive passed the aggregator's 
 
 ## Phase 6.3 release-gate evidence
 
-`release.yml` validates that `pyproject.toml`, `native/Cargo.toml` and the Python module version agree. On a tag push, and on a manual dispatch from a tag, it requires strict `vX.Y.Z` syntax and exact agreement with that version. It then calls `ci.yml`; the matrix's native build checks `geo-worker --version`, and `tests/test_installed.py` checks the staged launcher `--version` against the archive manifest. The tag-only aggregate job has `needs: [validate-version, native-builds]`, so a failed matrix job prevents it from running. It downloads only the baseline tested artifact pair for each target, validates them with `scripts/aggregate.py`, and uploads the assembled bundle as a workflow artifact. Pull requests run the same matrix without aggregation; manual dispatch is build-only. No publishing job or write permission exists.
+`release.yml` validates that `pyproject.toml`, `native/Cargo.toml` and the Python module version agree. On a tag push, and on a manual dispatch from a tag, it requires strict `vX.Y.Z` syntax and exact agreement with that version. It then calls `ci.yml`; the matrix's native build checks `geo-worker --version`, and `tests/test_installed.py` checks the staged launcher `--version` against the archive manifest. The tag-only aggregate job has `needs: [validate-version, native-builds]`, so a failed matrix job prevents it from running. It downloads only the baseline tested artifact pair for each target, validates them with `scripts/aggregate.py`, and uploads the assembled bundle as a workflow artifact. Pull requests run the same matrix without aggregation; manual dispatch is build-only. At the 6.3 checkpoint this workflow had no publishing jobs or write permissions; Phase 7.1 later added gated publishers with narrowly scoped permissions, and tag run 49128430459 exercised the GitHub Release publisher. Registry publishers remain unrun.
 
 Local verification: `actionlint` accepted both workflows; `yq` parsed both YAML files; `tests/test_aggregate.py` passed ten cases, including strict tag mismatch rejection. The release tag check was extracted from the workflow and locally exercised with a matching tag, a mismatched tag and a non-semver tag. At the 6.3 checkpoint, remote CI had not exercised event wiring, artifact downloads or the all-matrix gate. Later tag run 49128430459 passed version validation, all five native jobs, aggregation and GitHub Release publication; see Phase 7.4 below.
 
@@ -76,7 +76,7 @@ Inspection-evidence artifacts were also uploaded for each runner: Linux 22,145 b
 
 `README.md` documents the package-name availability check, PyPI and TestPyPI registration, protected environment names and approvals, trusted publisher fields, a TestPyPI-only tag rehearsal, digest verification of the exact fetched wheel, offline installation using pre-resolved PyPI dependency wheels, and hash-based recovery for partial uploads. `release.yml` gates TestPyPI separately with `ENABLE_TESTPYPI_PUBLISH`, the `testpypi` environment, aggregation success and a tag push; its OIDC job verifies the same bundle and publishes only its wheel files. Workflow dispatch cannot reach this job.
 
-Local verification: `yq` parsed `release.yml`; the documented flags, environment names, aggregate artifact name, bundle filenames and TestPyPI endpoint match the workflow and `aggregate.py`. The command flow was reviewed against the locked project dependency export and aggregate manifest schema. `git diff --check` and `mise exec -- prek run --all-files` passed. Registry name availability, account registration, approval configuration, Trusted Publisher setup, tag-triggered TestPyPI upload, registry digest retrieval and installed commands are **NOT RUN** because this task forbids remote uploads. After explicit authorization, follow the README rehearsal on a new version and retain the downloaded wheel, manifest, digest and command outputs.
+Local verification: `yq` parsed `release.yml`; the documented flags, environment names, aggregate artifact name, bundle filenames and TestPyPI endpoint match the workflow and `aggregate.py`. The command flow was reviewed against the locked project dependency export and aggregate manifest schema. `git diff --check` and `mise exec -- prek run --all-files` passed. Registry name availability, account registration, approval configuration, Trusted Publisher setup, tag-triggered TestPyPI upload, registry digest retrieval and installed commands are **NOT RUN** because registry authorization and setup are not available. After explicit authorization, follow the README rehearsal on a new version and retain the downloaded wheel, manifest, digest and command outputs.
 
 ## Phase 7.3 installation instructions and local checks
 
@@ -95,11 +95,11 @@ The eleven acceptance checks above are the brief’s §5 list. This evidence cov
 | Fresh uv wheel install; command, worker, calculate/map/doctor; wheel-only dependencies | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | NOT RUN |
 | Standalone archive runs without external Python, uv, Rust, Git, GDAL, PROJ or GEOS | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | PASS (v0.1.0 artifact) |
 | Offline standalone output and semantic equivalence with wheel | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | NOT RUN |
-| Relocation twice, Unicode/space paths, unrelated cwd, original removed | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | PASS (v0.1.0 artifact) |
+| Relocation twice, Unicode/space paths, unrelated cwd, original removed | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | Partial: one relocation passed with v0.1.0; second relocation NOT RUN |
 | Read-only installation with writable output/cache | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | NOT RUN |
 | Worker malformed input, failure, timeout, missing binary, forwarding, interrupt and cleanup | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | NOT RUN |
-| Geospatial operations, dependency/native versions and environment conflict investigation | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | PASS (v0.1.0 doctor/map checks) |
-| Archive names, checksums, modes, wheel tags and shared worker hashes | PASS (local and release artifact) | PASS (runner and release artifact) | PASS (runner and release artifact) | PASS (v0.1.0 archive checksum) |
+| Geospatial operations, dependency/native versions and environment conflict investigation | PASS (local; macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | Partial: v0.1.0 doctor/map checks passed; environment-conflict investigation NOT RUN |
+| Archive names, checksums, modes, wheel tags and shared worker hashes | PASS (local and release artifact) | PASS (runner and release artifact) | PASS (runner and release artifact) | Partial: v0.1.0 archive checksum passed; wheel tags and shared-worker hashes NOT RUN |
 | mise install from a real release, map execution and pin/upgrade | PASS (mise run on macOS 15; v0.1.0→v0.2.0) | PASS (mise run on Ubuntu 24.04; v0.1.0→v0.2.0) | PASS (mise run on Windows 2025; v0.1.0→v0.2.0) | NOT RUN |
 | Linux artifact run under WSL2 Ubuntu AMD64 | N/A | N/A | N/A | PASS (v0.1.0 only) |
 | Artifact sizes, startup/build timings, interpreter/dependency versions and OS baselines | PASS (CI evidence; macOS 15 and 26 runners; local macOS 27.2.1) | PASS (Ubuntu 24.04 runner) | PASS (Windows 2022 and 2025 runners) | Partial: v0.1.0 runtime versions recorded; artifact expansion size and timing NOT RUN |
@@ -137,9 +137,11 @@ These are observed runner and host baselines, not a broader compatibility guaran
 | Windows 2022 | 14 | 2 | 26 | 75 | 50 | 24 |
 | Windows 2025 | 12 | 2 | 25 | 78 | 47 | 23 |
 
-The available logs include preflight, Rust tests, CLI and geospatial checks, staged runtime, relocation and install timings. CI does not collect a standalone-launcher cold-start benchmark, so startup timing is **NOT MEASURED** for the three release targets. The older local Darwin startup sample (8.4 seconds first cold launch and 1.53-second median over seven launches) is from a different application version and environment; it is informational only and is not a v0.2.0 performance result. Total build time is not inferred by summing step timings.
+The available logs include preflight, Rust tests, CLI and geospatial checks, staged runtime, relocation and install timings. The raw Ubuntu `timings.txt` contains two distinct `native-build` entries, 23 seconds followed by 0 seconds; both are reported as recorded, with no combined duration or inferred interpretation. CI does not collect a standalone-launcher cold-start benchmark, so startup timing is **NOT MEASURED** for the three release targets. The older local Darwin startup sample (8.4 seconds first cold launch and 1.53-second median over seven launches) is from a different application version and environment; it is informational only and is not a v0.2.0 performance result. Total build time is not inferred by summing step timings.
 
-Historical evidence records two resolved invocation issues: uv 0.13.14 does not support `uv run --no-install-project`; the documented/check sequence uses `uv sync --no-install-project` followed by `uv run --no-sync`. The first GitHub CLI attempt to dispatch the build-only rehearsal did not complete as expected; retrying with `gh workflow run release.yml --ref spike/portable-python-phase-1` produced successful run 49113402783, with aggregation and publisher jobs skipped. No unresolved implementation failure appears in the recorded v0.2.0 matrix, upgrade smoke or WSL smoke. The timing record includes `native-build 0` after a 23-second Linux build entry; this is retained as a no-op/reuse measurement, not treated as a second build duration. Windows 2025 compatibility is now demonstrated by its successful native build and upgrade smoke on that runner.
+Historical v0.1.0 Darwin size measurements on the local macOS 27.2.1/APFS host were: archive expanded file bytes 246,412,289, wheel expanded file bytes 576,877, and 258,928 KiB used by the archive extracted staging tree. These values describe that earlier build and host only; they are not v0.2.0 expansion measurements.
+
+Historical evidence records two resolved invocation issues: uv 0.13.14 does not support `uv run --no-install-project`; the documented/check sequence uses `uv sync --no-install-project` followed by `uv run --no-sync`. The first GitHub CLI attempt to dispatch the build-only rehearsal did not complete as expected; retrying with `gh workflow run release.yml --ref spike/portable-python-phase-1` produced successful run 49113402783, with aggregation and publisher jobs skipped. No unresolved implementation failure appears in the recorded v0.2.0 matrix, upgrade smoke or WSL smoke. The timing record contains `native-build 23` followed by `native-build 0`; these remain separate raw entries and no aggregate or cause is inferred. Windows 2025 compatibility is now demonstrated by its successful native build and upgrade smoke on that runner.
 
 ### Publication boundary and recommendation
 
