@@ -80,14 +80,77 @@ def _environment(root: Path, cache: Path) -> dict[str, str]:
 
 
 def _native_probe(python: Path, env: dict[str, str]) -> dict[str, object]:
-    code = (
-        "import json, pyproj.datadir, pyproj._crs, rasterio._base, rasterio._env, shapely.lib; "
-        "print(json.dumps({'proj_data': pyproj.datadir.get_data_dir(), "
-        "'gdal_data': rasterio._env.GDALDataFinder().search(), "
-        "'libraries': [pyproj._crs.__file__, rasterio._base.__file__, shapely.lib.__file__]}))"
-    )
+    code = """
+import ctypes
+import json
+import os
+import pathlib
+import re
+import sys
+import pyproj
+import pyproj._crs
+import rasterio
+import rasterio._base
+import rasterio._env
+import shapely
+import shapely.lib
+
+pyproj.Transformer.from_crs("EPSG:4326", "EPSG:32632", always_xy=True).transform(8.2417, 50.0782)
+with rasterio.Env() as environment:
+    environment.drivers()
+
+if sys.platform == "darwin":
+    dyld = ctypes.CDLL(None)
+    dyld._dyld_image_count.restype = ctypes.c_uint32
+    dyld._dyld_get_image_name.argtypes = [ctypes.c_uint32]
+    dyld._dyld_get_image_name.restype = ctypes.c_char_p
+    loaded = [os.fsdecode(dyld._dyld_get_image_name(i)) for i in range(dyld._dyld_image_count())]
+elif os.name == "nt":
+    from ctypes import wintypes
+    psapi = ctypes.WinDLL("psapi.dll")
+    kernel32 = ctypes.WinDLL("kernel32.dll")
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    process = kernel32.GetCurrentProcess()
+    modules = (wintypes.HMODULE * 4096)()
+    needed = wintypes.DWORD()
+    if not psapi.EnumProcessModules(process, modules, ctypes.sizeof(modules), ctypes.byref(needed)):
+        raise ctypes.WinError()
+    loaded = []
+    for module in modules[:needed.value // ctypes.sizeof(wintypes.HMODULE)]:
+        path = ctypes.create_unicode_buffer(32768)
+        if psapi.GetModuleFileNameExW(process, module, path, len(path)):
+            loaded.append(path.value)
+else:
+    loaded = []
+    with open("/proc/self/maps", encoding="utf-8") as maps:
+        for line in maps:
+            parts = line.split()
+            if len(parts) >= 6 and parts[-1].startswith("/"):
+                loaded.append(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), parts[-1]))
+
+native_libraries = [
+    path for path in set(loaded)
+    if any(token in pathlib.Path(path).name.lower() for token in ("gdal", "proj", "geos"))
+]
+print(json.dumps({
+    "proj_data": pyproj.datadir.get_data_dir(),
+    "gdal_data": rasterio._env.GDALDataFinder().search(),
+    "extensions": [pyproj._crs.__file__, rasterio._base.__file__, shapely.lib.__file__],
+    "native_libraries": sorted(native_libraries),
+}))
+"""
     isolated_env = {key: value for key, value in env.items() if not key.startswith("PYTHON")}
     return json.loads(subprocess.check_output([str(python), "-I", "-c", code], cwd=python.parent, env=isolated_env, text=True))
+
+
+def _native_relative(native: dict[str, object], runtime: Path) -> dict[str, object]:
+    relative = {}
+    for key, value in native.items():
+        if key in {"extensions", "native_libraries"}:
+            relative[key] = sorted(Path(path).resolve().relative_to(runtime.resolve()).as_posix() for path in value)
+        else:
+            relative[key] = Path(value).resolve().relative_to(runtime.resolve()).as_posix()
+    return relative
 
 
 def _compare_maps(reference: Path, actual: Path) -> None:
@@ -177,9 +240,25 @@ class InstalledTests(unittest.TestCase):
                 self.assertEqual(first_results[name], second_results[name])
             self.assertEqual(first_results["doctor"]["checks"], second_results["doctor"]["checks"])
             self.assertEqual(first_results["doctor"]["dependencies"], second_results["doctor"]["dependencies"])
+            self.assertEqual(
+                _native_relative(first_results["native"], first_results["runtime"]),
+                _native_relative(second_results["native"], second_results["runtime"]),
+            )
             _compare_maps(wheel_output, first_results["output"])
             _compare_maps(wheel_output, second_results["output"])
             self._assert_failures_leave_read_only_install_unchanged(second, root)
+            evidence = ROOT / "tmp" / "evidence" / target
+            evidence.mkdir(parents=True, exist_ok=True)
+            (evidence / "installed.json").write_text(json.dumps({
+                "target": target,
+                "sanitized_local": "PASS",
+                "clean_machine": "NOT RUN: no clean machine was available",
+                "native_data": {
+                    "proj": first_results["native"]["proj_data"],
+                    "gdal": first_results["native"]["gdal_data"],
+                },
+                "native_libraries": first_results["native"]["native_libraries"],
+            }, indent=2) + "\n")
 
     def _run_at(
         self,
@@ -203,7 +282,7 @@ class InstalledTests(unittest.TestCase):
         native = _native_probe(python, env)
         self.assertTrue(Path(native["proj_data"]).resolve().is_relative_to(runtime.resolve()))
         self.assertTrue(Path(native["gdal_data"]).resolve().is_relative_to(runtime.resolve()))
-        self.assertTrue(all(Path(path).resolve().is_relative_to(runtime.resolve()) for path in native["libraries"]))
+        self._assert_bundled_native_libraries(native, runtime)
         env.update(PROJ_DATA=str(native["proj_data"]), PROJ_LIB=str(native["proj_data"]), GDAL_DATA=str(native["gdal_data"]))
 
         doctor = json.loads(_run(launcher, ["doctor", "--json"], cwd, env))
@@ -215,7 +294,21 @@ class InstalledTests(unittest.TestCase):
         self.assertEqual(calculation["samples"], wheel_calculation["samples"])
         self.assertLessEqual(abs(calculation["estimate"] - wheel_calculation["estimate"]), 1e-12)
         _run(launcher, ["map", "--seed", "42", "--output-dir", str(output)], cwd, env)
-        return {"calculate": calculation, "doctor": doctor, "output": output, "metadata": json.loads((output / "metadata.json").read_text())}
+        return {
+            "calculate": calculation,
+            "doctor": doctor,
+            "native": native,
+            "output": output,
+            "metadata": json.loads((output / "metadata.json").read_text()),
+            "runtime": runtime,
+        }
+
+    def _assert_bundled_native_libraries(self, native: dict[str, object], runtime: Path) -> None:
+        self.assertTrue(all(Path(path).resolve().is_relative_to(runtime.resolve()) for path in native["extensions"]))
+        for component in ("gdal", "proj", "geos"):
+            libraries = [path for path in native["native_libraries"] if component in Path(path).name.lower()]
+            self.assertTrue(libraries, f"no loaded {component} library found")
+            self.assertTrue(all(Path(path).resolve().is_relative_to(runtime.resolve()) for path in libraries), libraries)
 
     def _assert_failures_leave_read_only_install_unchanged(self, installation: Path, temp_root: Path) -> None:
         _make_read_only(installation)
@@ -235,6 +328,7 @@ class InstalledTests(unittest.TestCase):
         cwd.mkdir()
         env = _environment(temp_root, cache)
         native = _native_probe(python, env)
+        self._assert_bundled_native_libraries(native, runtime)
         env.update(PROJ_DATA=str(native["proj_data"]), PROJ_LIB=str(native["proj_data"]), GDAL_DATA=str(native["gdal_data"]))
 
         quoted = subprocess.run(
