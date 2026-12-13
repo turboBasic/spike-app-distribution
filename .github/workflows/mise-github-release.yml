@@ -49,7 +49,7 @@ jobs:
           from pathlib import Path
 
           Path(os.environ["MISE_CONFIG_FILE"]).write_text(f'''[tools."github:{os.environ["REPOSITORY"]}"]
-          version = "{os.environ["VERSION"]}"
+          version = "0.1.0"
           strip_components = 1
           bin_path = "bin"
 
@@ -79,11 +79,24 @@ jobs:
           asset="portable-geo-spike-$VERSION-$ASSET"
           { echo "version=$VERSION"; echo "runner=$RUNNER_OS image=$ImageOS image_version=$ImageVersion"; echo "platform=$PLATFORM"; } > "$evidence"
           mise install --verbose 2>&1 | tee "$RUNNER_TEMP/install.log"
-          grep -F "$asset" "$RUNNER_TEMP/install.log" >> "$evidence"
+          grep -F "portable-geo-spike-0.1.0-$ASSET" "$RUNNER_TEMP/install.log" >> "$evidence"
+          mise exec -- portable-geo-spike --version 2>&1 | tee -a "$evidence" | grep -Fx 0.1.0
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          config = Path(os.environ["MISE_CONFIG_FILE"])
+          text = config.read_text()
+          if text.count('version = "0.1.0"') != 1:
+              raise SystemExit("expected exactly one v0.1.0 pin to upgrade")
+          config.write_text(text.replace('version = "0.1.0"', f'version = "{os.environ["VERSION"]}"'))
+          PY
+          mise install --verbose 2>&1 | tee "$RUNNER_TEMP/upgrade.log"
+          grep -F "$asset" "$RUNNER_TEMP/upgrade.log" >> "$evidence"
           launcher="$(mise which portable-geo-spike)"
           test -f "$launcher"
           echo "launcher=$launcher" >> "$evidence"
-          mise exec -- portable-geo-spike --version 2>&1 | tee -a "$evidence"
+          mise exec -- portable-geo-spike --version 2>&1 | tee -a "$evidence" | grep -Fx "$VERSION"
           mise exec -- portable-geo-spike doctor --json 2>&1 | tee -a "$evidence"
           mise exec -- portable-geo-spike calculate --seed 42 --samples 100000 2>&1 | tee -a "$evidence"
           map="$RUNNER_TEMP/map output"
