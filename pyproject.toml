@@ -16,5 +16,11 @@ dependencies = [
 requires = ["hatchling==1.28.0"]
 build-backend = "hatchling.build"
 
+[project.scripts]
+portable-geo-spike = "portable_geo_spike.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/portable_geo_spike"]
+
 [tool.uv]
 required-version = "==0.13.14"
