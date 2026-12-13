@@ -45,6 +45,20 @@ class CliTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("invalid worker request", result.stderr)
 
+    def test_map_writes_outputs_and_invalid_options_write_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "map"
+            result = self.run_cli("map", "--seed", "42", "--output-dir", str(output))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual({path.name for path in output.iterdir()},
+                             {"elevation.tif", "elevation-map.png", "metadata.json"})
+            metadata = json.loads((output / "metadata.json").read_text())
+            self.assertEqual(metadata["worker"]["estimate"], 3.1356)
+            invalid = Path(directory) / "invalid"
+            result = self.run_cli("map", "--seed", "42", "--width", "8", "--output-dir", str(invalid))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(invalid.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

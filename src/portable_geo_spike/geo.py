@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import rasterio
 from pydantic import BaseModel, ConfigDict, Field
@@ -54,6 +59,42 @@ def create_raster(path: Path, options: MapOptions) -> tuple[Polygon, tuple[float
         if clipped.count() == 0 or clipped.shape[1:] == elevation.shape:
             raise ValueError("map polygon does not overlap raster")
     return polygon, (x, y)
+
+
+def create_map(output_dir: Path, options: MapOptions, calculation: dict[str, object]) -> dict[str, Path]:
+    options = MapOptions.model_validate(options.model_dump())
+    output_dir.mkdir(parents=True, exist_ok=True)
+    raster_path = output_dir / "elevation.tif"
+    image_path = output_dir / "elevation-map.png"
+    metadata_path = output_dir / "metadata.json"
+    polygon, (x, y) = create_raster(raster_path, options)
+    with rasterio.open(raster_path) as dataset:
+        elevation = dataset.read(1)
+        figure, axis = plt.subplots(figsize=(8, 6), dpi=120)
+        image = axis.imshow(elevation, extent=(dataset.bounds.left, dataset.bounds.right,
+                                               dataset.bounds.bottom, dataset.bounds.top),
+                            cmap="terrain", origin="upper")
+        axis.contour(elevation, levels=8, colors="black", linewidths=0.35,
+                     extent=(dataset.bounds.left, dataset.bounds.right,
+                             dataset.bounds.bottom, dataset.bounds.top))
+        px, py = polygon.exterior.xy
+        axis.plot(px, py, color="crimson", linewidth=1.5, label="Simulation area")
+        axis.set(title="Simulated elevation near Wiesbaden", xlabel="Easting (m, EPSG:32632)",
+                 ylabel="Northing (m, EPSG:32632)")
+        axis.legend(loc="upper right")
+        figure.colorbar(image, ax=axis, label="Elevation (m)")
+        figure.tight_layout()
+        figure.savefig(image_path)
+        plt.close(figure)
+    metadata = {
+        "simulation": "Synthetic elevation in metres; not a real terrain survey.",
+        "seed": options.seed,
+        "crs": "EPSG:32632",
+        "projected_center": {"easting": x, "northing": y},
+        "worker": calculation,
+    }
+    metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+    return {"raster": raster_path, "image": image_path, "metadata": metadata_path}
 
 
 def raster_probe() -> dict[str, object]:
