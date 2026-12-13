@@ -57,7 +57,7 @@ def _probe(python: Path) -> dict[str, object]:
         "'architecture': platform.machine(), 'executable': sys.executable, "
         "'paths': {key: sysconfig.get_path(key) for key in ('purelib', 'platlib', 'scripts', 'data')}}))"
     )
-    return json.loads(subprocess.check_output([str(python), "-I", "-c", code], text=True))
+    return json.loads(subprocess.check_output([str(python), "-I", "-c", code], text=True, encoding="utf-8"))
 
 
 def _wheel_identity(wheel: Path) -> tuple[str, str]:
