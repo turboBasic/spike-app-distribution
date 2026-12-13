@@ -205,7 +205,7 @@ class AggregateTests(TestCase):
         licenses = json.loads((self.output / "LICENSES.json").read_text())
         self.assertEqual(len(licenses["targets"]), 3)
         self.assertEqual(len(licenses["targets"]["darwin-arm64"]), 2)
-        self.assertIn("v0.1.0", (self.output / "RELEASE_NOTES.md").read_text())
+        self.assertIn(f"v{VERSION}", (self.output / "RELEASE_NOTES.md").read_text())
 
     def test_missing_target_fails_without_writing_output(self):
         shutil.rmtree(self.artifacts / "windows-amd64")
@@ -223,7 +223,7 @@ class AggregateTests(TestCase):
         self.assertFalse(self.output.exists())
 
     def test_corrupt_artifact_fails_without_writing_output(self):
-        path = self.artifacts / "linux-amd64" / "portable-geo-spike-0.1.0-linux-amd64.tar.gz"
+        path = self.artifacts / "linux-amd64" / f"portable-geo-spike-{VERSION}-linux-amd64.tar.gz"
         path.write_bytes(path.read_bytes() + b"corrupt")
         with self.assertRaisesRegex(RuntimeError, "hash mismatch"):
             aggregate(self.artifacts, f"v{VERSION}", self.output)

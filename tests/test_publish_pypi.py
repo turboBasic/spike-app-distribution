@@ -17,8 +17,8 @@ from scripts.publish_pypi import (
 )
 
 
-TAG = "v0.2.0"
-VERSION = "0.2.0"
+TAG = "v0.3.0"
+VERSION = "0.3.0"
 REPOSITORY = "turboBasic/spike-app-distribution"
 RUN_ID = 1234
 HEAD_SHA = "a" * 40
