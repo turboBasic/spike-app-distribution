@@ -7,13 +7,14 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
 import tomllib
 import zipfile
 from email.parser import Parser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -26,6 +27,11 @@ TARGETS = {
     for host, (wheel_target, _) in WHEEL_TARGETS.items()
 }
 LAUNCHER = "portable-geo-spike.exe" if platform.system() == "Windows" else "portable-geo-spike"
+ARCHIVES = {
+    "darwin-arm64": (".tar.gz", "tar.gz"),
+    "linux-amd64": (".tar.gz", "tar.gz"),
+    "windows-amd64": (".zip", "zip"),
+}
 
 
 def _sha256(path: Path) -> str:
@@ -75,6 +81,111 @@ def _remove_direct_wheel_reference(site_packages: Path, name: str, version: str)
     if len(matches) != 1:
         raise RuntimeError(f"expected one installed {name} {version} metadata directory, found {len(matches)}")
     matches[0].unlink(missing_ok=True)
+
+
+def _archive_root(name: str, version: str, target: str) -> str:
+    for part in (name, version, target):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part) or part in {".", ".."}:
+            raise RuntimeError(f"unsafe archive root component: {part!r}")
+    return f"{name}-{version}-{target}"
+
+
+def _member_name(root: str, relative: Path) -> str:
+    member = PurePosixPath(root, *relative.parts)
+    if member.is_absolute() or any(part in {"", ".", ".."} for part in member.parts):
+        raise RuntimeError(f"unsafe archive path: {relative}")
+    return member.as_posix()
+
+
+def _strings(value: object):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for nested in value.values():
+            yield from _strings(nested)
+    elif isinstance(value, list):
+        for nested in value:
+            yield from _strings(nested)
+
+
+def _validate_staging(staging: Path, target: str, root: str) -> None:
+    launcher_name = "portable-geo-spike.exe" if target == "windows-amd64" else "portable-geo-spike"
+    launcher = staging / "bin" / launcher_name
+    if not (staging / "runtime").is_dir() or not any((staging / "LICENSES").rglob("*")):
+        raise RuntimeError("staging is missing runtime or LICENSES")
+    if not launcher.is_file() or {path.name for path in (staging / "bin").iterdir()} != {launcher_name}:
+        raise RuntimeError("staging bin must contain only the public launcher")
+    manifest_path = staging / "release-manifest.json"
+    if not manifest_path.is_file():
+        raise RuntimeError("staging is missing release-manifest.json")
+    manifest = json.loads(manifest_path.read_text())
+    if manifest.get("target") != target or root != _archive_root(
+        manifest.get("distribution", ""), manifest.get("version", ""), target
+    ):
+        raise RuntimeError("release manifest does not match the archive root")
+    build_path = str(staging.parent.resolve()).encode()
+    if any(build_path in value.encode() for value in _strings(manifest)):
+        raise RuntimeError("release manifest contains a build or staging path")
+    if target != "windows-amd64" and not launcher.stat().st_mode & 0o111:
+        raise RuntimeError("public launcher is not executable")
+    worker_name = "geo-worker.exe" if target == "windows-amd64" else "geo-worker"
+    workers = [
+        path for path in (staging / "runtime").rglob(worker_name)
+        if path.parent.name == "bin" and path.parent.parent.name == "portable_geo_spike"
+    ]
+    if len(workers) != 1 or _sha256(workers[0]) != manifest.get("worker_sha256"):
+        raise RuntimeError("staging worker is missing or differs from the release manifest")
+    if target != "windows-amd64" and not workers[0].stat().st_mode & 0o111:
+        raise RuntimeError("staged worker is not executable")
+    if _sha256(launcher) != manifest.get("launcher_sha256"):
+        raise RuntimeError("staging launcher differs from the release manifest")
+    for directory in (staging / "runtime").rglob("bin"):
+        for path in directory.iterdir():
+            if path.is_file() and build_path in path.read_bytes():
+                raise RuntimeError(f"runtime script contains a build path: {path.relative_to(staging)}")
+    for direct_url in (staging / "runtime").rglob("direct_url.json"):
+        if build_path in direct_url.read_bytes():
+            raise RuntimeError(f"installed metadata contains a build path: {direct_url.relative_to(staging)}")
+    for path in staging.rglob("*"):
+        if path.is_symlink() and not path.resolve().is_relative_to(staging.resolve()):
+            raise RuntimeError(f"staging symlink escapes package root: {path.relative_to(staging)}")
+        _member_name(root, path.relative_to(staging))
+
+
+def _write_archive(staging: Path, destination: Path, root: str, archive_format: str, target: str) -> Path:
+    if archive_format not in {"tar.gz", "zip"}:
+        raise RuntimeError(f"unsupported archive format: {archive_format}")
+    _validate_staging(staging, target, root)
+    temporary = destination.with_name(destination.name + ".tmp")
+    temporary.unlink(missing_ok=True)
+    paths = sorted(staging.rglob("*"), key=lambda path: path.relative_to(staging).as_posix())
+    try:
+        if archive_format == "tar.gz":
+            with tarfile.open(temporary, "w:gz") as archive:
+                archive.add(staging, arcname=root, recursive=False)
+                for path in paths:
+                    archive.add(path, arcname=_member_name(root, path.relative_to(staging)), recursive=False)
+        else:
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                root_info = zipfile.ZipInfo(root + "/")
+                root_info.external_attr = (stat.S_IFDIR | 0o755) << 16
+                archive.writestr(root_info, "")
+                for path in paths:
+                    name = _member_name(root, path.relative_to(staging))
+                    info = zipfile.ZipInfo(name + ("/" if path.is_dir() and not path.is_symlink() else ""))
+                    info.create_system = 3
+                    info.external_attr = path.lstat().st_mode << 16
+                    if path.is_symlink():
+                        archive.writestr(info, os.readlink(path))
+                    elif path.is_dir():
+                        archive.writestr(info, "")
+                    else:
+                        archive.write(path, name, compress_type=zipfile.ZIP_DEFLATED)
+        temporary.replace(destination)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    return destination
 
 
 def _copy_licenses(runtime: Path, licenses: Path) -> None:
@@ -203,20 +314,38 @@ def package(target: str | None = None) -> Path:
 
     licenses = working / "LICENSES"
     _copy_licenses(runtime, licenses)
+    launcher_digest = build_manifest["binaries"]["standalone-launcher"]["sha256"]
+    wheel_digest = _sha256(wheel)
+    root = _archive_root(wheel_name, wheel_version, target)
+    release_manifest = {
+        "distribution": wheel_name,
+        "version": wheel_version,
+        "target": target,
+        "platform": {"os": config["os"], "architecture": config["architecture"]},
+        "python_version": expected,
+        "pbs_sha256": config["pbs_sha256"],
+        "wheel_sha256": wheel_digest,
+        "worker_sha256": worker_digest,
+        "launcher_sha256": launcher_digest,
+    }
+    (working / "release-manifest.json").write_text(json.dumps(release_manifest, indent=2) + "\n")
     if staging.exists():
         shutil.rmtree(staging)
     working.replace(staging)
     python = _python_executable(staging / "runtime")
     probe = _probe(python)
     launcher = staging / "bin" / LAUNCHER
+    suffix, archive_format = ARCHIVES[target]
+    archive = _write_archive(staging, build / f"{root}{suffix}", root, archive_format, target)
     result = {
         "target": target,
         "version": build_manifest["version"],
         "python": str(python),
         "paths": probe["paths"],
         "wheel": str(wheel),
-        "wheel_sha256": _sha256(wheel),
+        "wheel_sha256": wheel_digest,
         "worker_sha256": worker_digest,
+        "archive": str(archive),
         "launcher": str(launcher),
         "pbs_sha256": config["pbs_sha256"],
     }
@@ -228,7 +357,7 @@ def package(target: str | None = None) -> Path:
 def main() -> int:
     try:
         package()
-    except (OSError, RuntimeError, KeyError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, KeyError, ValueError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile) as error:
         print(f"package failed: {error}", file=sys.stderr)
         return 1
     return 0
