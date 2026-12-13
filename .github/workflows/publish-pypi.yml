@@ -85,8 +85,19 @@ jobs:
           --tag "$TAG"
           --wheel-dir tmp/pypi
 
+      - name: Query PyPI and stage only missing matching wheels
+        id: upload_plan
+        run: >-
+          python scripts/publish_pypi.py prepare-upload
+          --index-url https://pypi.org/pypi
+          --manifest tmp/release-bundle/build-manifest.json
+          --source-dir tmp/pypi
+          --output-dir tmp/pypi-missing
+          --output "$GITHUB_OUTPUT"
+
       - name: Publish verified wheels with Trusted Publishing
+        if: steps.upload_plan.outputs.has_missing == 'true'
         uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # release/v1
         with:
-          packages-dir: tmp/pypi
+          packages-dir: tmp/pypi-missing
           skip-existing: false

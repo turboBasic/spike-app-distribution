@@ -48,9 +48,11 @@ Use the wheel filename and target from the manifest on macOS and Windows. Run th
 
 ### Partial release recovery
 
-Never rebuild to recover an upload. For a GitHub Release, download existing assets with `gh release download vX.Y.Z`, compare each SHA-256 with that version’s `SHA256SUMS`, and upload only missing filenames with `gh release upload vX.Y.Z <missing-files...>`. If any existing asset’s bytes differ, stop and prepare a new version. PyPI and TestPyPI do not support replacing a published file: compare each file’s JSON API `digests.sha256` with the aggregate manifest, retry only filenames absent from the index, and require a new version if any published digest differs. Keep the aggregate bundle and logs for the release record.
+Never rebuild to recover an upload. For a GitHub Release, download existing assets with `gh release download vX.Y.Z`, compare each SHA-256 with that version’s `SHA256SUMS`, and upload only missing filenames with `gh release upload vX.Y.Z <missing-files...>`. If any existing asset’s bytes differ, stop and prepare a new version.
 
-The production and TestPyPI workflows verify the aggregate bundle before selecting wheels. They publish the artifacts made by the native matrix; they do not rebuild. A manual workflow dispatch is for a build-only rehearsal and cannot publish.
+PyPI and TestPyPI do not replace published files. Before either workflow uploads, `scripts/publish_pypi.py prepare-upload` queries the selected index’s project/version JSON API and compares each expected wheel filename and `digests.sha256` with the aggregate manifest. It stages only absent wheels; an existing filename with a different digest stops the job and requires a new version. `skip-existing` remains false. If all expected wheels already match, the upload step is skipped. The step reports its exact `missing_files` list. Retry the failed publisher against the same source run and tag so it verifies and reuses the same aggregate artifact; never rebuild. Keep the aggregate bundle and logs for the release record.
+
+The TestPyPI and production workflows verify the aggregate bundle before selecting wheels. They publish the artifacts made by the native matrix; they do not rebuild. The separate manual PyPI workflow requires a successful TestPyPI release run ID and its exact tag.
 
 ## Build locally
 

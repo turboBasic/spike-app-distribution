@@ -5,7 +5,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.publish_pypi import TARGETS, select_target_wheel, validate_bundle, validate_source, verify_target_wheel
+from scripts.publish_pypi import (
+    TARGETS,
+    expected_wheels,
+    prepare_missing_wheels,
+    select_target_wheel,
+    validate_bundle,
+    validate_source,
+    verify_target_wheel,
+)
 
 
 TAG = "v0.2.0"
@@ -100,6 +108,32 @@ class PublishPypiBundleTests(unittest.TestCase):
                 wheel.write_bytes(b"wrong registry wheel")
                 with self.assertRaisesRegex(ValueError, "digest"):
                     verify_target_wheel(wheel, manifest, target)
+
+    def test_retry_plan_handles_absent_subset_complete_and_wrong_digest(self):
+        for state in ("absent", "subset", "complete", "wrong digest"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source, manifest = self._bundle(root)
+                expected = expected_wheels(manifest)
+                existing = {}
+                if state == "subset":
+                    existing = dict(list(expected.items())[:1])
+                elif state == "complete":
+                    existing = expected.copy()
+                elif state == "wrong digest":
+                    first = next(iter(expected))
+                    existing[first] = "0" * 64
+
+                output = root / "missing-wheels"
+                if state == "wrong digest":
+                    with self.assertRaisesRegex(ValueError, "different SHA-256"):
+                        prepare_missing_wheels(manifest, source, output, existing)
+                    self.assertFalse(output.exists())
+                    continue
+
+                missing = prepare_missing_wheels(manifest, source, output, existing)
+                self.assertEqual(set(missing), set(expected) - set(existing))
+                self.assertEqual({path.name for path in output.iterdir()}, set(missing))
 
     def test_accepts_exact_manifest_and_three_wheels(self):
         with tempfile.TemporaryDirectory() as temporary:

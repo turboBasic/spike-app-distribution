@@ -7,6 +7,9 @@ import json
 import re
 import shutil
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 TAG_PATTERN = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -105,6 +108,80 @@ def verify_target_wheel(path: Path, manifest: dict[str, object], target: str) ->
     if _sha256(path) != record["sha256"]:
         raise ValueError(f"registry wheel digest differs from the aggregate manifest for {target}")
     return record
+
+
+def plan_missing_wheels(expected: dict[str, str], existing: dict[str, str]) -> list[str]:
+    missing = []
+    for filename, digest in expected.items():
+        present_digest = existing.get(filename)
+        if present_digest is None:
+            missing.append(filename)
+        elif present_digest != digest:
+            raise ValueError(f"registry already contains {filename} with a different SHA-256; use a new version")
+    return missing
+
+
+def expected_wheels(manifest: dict[str, object]) -> dict[str, str]:
+    return {
+        record["filename"]: record["sha256"]
+        for target in TARGETS
+        for record in (select_target_wheel(manifest, target),)
+    }
+
+
+def registry_file_digests(response: dict[str, object]) -> dict[str, str]:
+    urls = response.get("urls")
+    if not isinstance(urls, list):
+        raise ValueError("registry project version response has no file list")
+    files: dict[str, str] = {}
+    for item in urls:
+        if not isinstance(item, dict):
+            raise ValueError("registry project version response contains an invalid file")
+        filename = item.get("filename")
+        digests = item.get("digests")
+        digest = digests.get("sha256") if isinstance(digests, dict) else None
+        if not isinstance(filename, str) or not isinstance(digest, str) or not SHA256_PATTERN.fullmatch(digest):
+            raise ValueError("registry project version response contains an invalid filename or SHA-256")
+        if filename in files:
+            raise ValueError(f"registry project version response repeats {filename}")
+        files[filename] = digest
+    return files
+
+
+def query_registry_files(index_url: str, version: str) -> dict[str, str]:
+    url = f"{index_url.rstrip('/')}/portable-geo-spike/{urllib.parse.quote(version, safe='')}/json"
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return {}
+        raise ValueError(f"registry query failed with HTTP {error.code}") from error
+    except (OSError, ValueError) as error:
+        raise ValueError(f"registry query failed: {error}") from error
+    if not isinstance(data, dict):
+        raise ValueError("registry project version response is invalid")
+    return registry_file_digests(data)
+
+
+def prepare_missing_wheels(
+    manifest: dict[str, object], source_dir: Path, output_dir: Path, existing: dict[str, str]
+) -> list[str]:
+    expected = expected_wheels(manifest)
+    missing = plan_missing_wheels(expected, existing)
+    if source_dir.is_symlink() or not source_dir.is_dir():
+        raise ValueError("verified wheel source directory is missing")
+    if output_dir.exists() or output_dir.is_symlink():
+        raise ValueError(f"upload output directory already exists: {output_dir}")
+    for filename, digest in expected.items():
+        wheel = source_dir / filename
+        if wheel.is_symlink() or not wheel.is_file() or _sha256(wheel) != digest:
+            raise ValueError(f"local wheel differs from aggregate manifest: {filename}")
+    output_dir.mkdir(parents=True)
+    for filename in missing:
+        shutil.copyfile(source_dir / filename, output_dir / filename)
+    return missing
 
 
 def validate_bundle(bundle_dir: Path, tag: str, wheel_dir: Path) -> list[Path]:
@@ -227,6 +304,20 @@ def _verify_wheel_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _prepare_upload_command(args: argparse.Namespace) -> int:
+    try:
+        manifest = _read_json(args.manifest)
+        existing = query_registry_files(args.index_url, str(manifest.get("version", "")))
+        missing = prepare_missing_wheels(manifest, args.source_dir, args.output_dir, existing)
+    except (OSError, ValueError) as error:
+        print(f"registry upload preflight failed: {error}", file=sys.stderr)
+        return 1
+    if args.output:
+        args.output.write_text(f"has_missing={'true' if missing else 'false'}\nmissing_files={','.join(missing)}\n")
+    print(json.dumps({"missing_files": missing}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -255,6 +346,13 @@ def main(argv: list[str] | None = None) -> int:
     verify_wheel.add_argument("--target", required=True)
     verify_wheel.add_argument("--wheel", type=Path, required=True)
     verify_wheel.set_defaults(handler=_verify_wheel_command)
+    upload = commands.add_parser("prepare-upload")
+    upload.add_argument("--index-url", required=True)
+    upload.add_argument("--manifest", type=Path, required=True)
+    upload.add_argument("--source-dir", type=Path, required=True)
+    upload.add_argument("--output-dir", type=Path, required=True)
+    upload.add_argument("--output", type=Path)
+    upload.set_defaults(handler=_prepare_upload_command)
     args = parser.parse_args(argv)
     return args.handler(args)
 

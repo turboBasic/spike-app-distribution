@@ -162,8 +162,13 @@ jobs:
     runs-on: ubuntu-24.04
     environment: testpypi
     permissions:
+      contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: portable-python-release-${{ github.ref_name }}-${{ github.sha }}
@@ -176,10 +181,21 @@ jobs:
       - name: Select tested wheels
         run: mkdir tmp/pypi && cp tmp/release-bundle/*.whl tmp/pypi/
 
+      - name: Query TestPyPI and stage only missing matching wheels
+        id: upload_plan
+        run: >-
+          python scripts/publish_pypi.py prepare-upload
+          --index-url https://test.pypi.org/pypi
+          --manifest tmp/release-bundle/build-manifest.json
+          --source-dir tmp/pypi
+          --output-dir tmp/pypi-missing
+          --output "$GITHUB_OUTPUT"
+
       - name: Publish tested wheels to TestPyPI
+        if: steps.upload_plan.outputs.has_missing == 'true'
         uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # release/v1
         with:
-          packages-dir: tmp/pypi
+          packages-dir: tmp/pypi-missing
           repository-url: https://test.pypi.org/legacy/
           skip-existing: false
 
