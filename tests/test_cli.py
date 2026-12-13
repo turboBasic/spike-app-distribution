@@ -17,16 +17,18 @@ class CliTests(unittest.TestCase):
     def setUpClass(cls):
         cls.root = Path("tmp/build/development-install").resolve()
         shutil.rmtree(cls.root, ignore_errors=True)
-        cls.python = Path(sys.executable).resolve()
-        subprocess.run(["uv", "pip", "install", "--python", str(cls.python), "--target", str(cls.root), "."], check=True, capture_output=True)
-        cls.worker_dir = cls.root / "portable_geo_spike" / "bin"
+        subprocess.run(["uv", "venv", "--python", str(Path(sys.executable).resolve()), str(cls.root)], check=True, capture_output=True)
+        scripts = "Scripts" if os.name == "nt" else "bin"
+        cls.python = cls.root / scripts / ("python.exe" if os.name == "nt" else "python")
+        subprocess.run(["uv", "pip", "install", "--python", str(cls.python), "."], check=True, capture_output=True)
+        package_dir = Path(subprocess.check_output([str(cls.python), "-c", "import portable_geo_spike; print(portable_geo_spike.__file__)"], text=True).strip()).parent
+        cls.worker_dir = package_dir / "bin"
         cls.worker_dir.mkdir(parents=True, exist_ok=True)
         name = "geo-worker.exe" if os.name == "nt" else "geo-worker"
         target = TARGETS[(platform.system(), platform.machine())]
         shutil.copy2(Path("tmp/build") / target / name, cls.worker_dir / name)
         if os.name != "nt":
             (cls.worker_dir / name).chmod(0o755)
-        scripts = "Scripts" if os.name == "nt" else "bin"
         command = "portable-geo-spike.exe" if os.name == "nt" else "portable-geo-spike"
         cls.command = cls.root / scripts / command
         cls.env = {**os.environ, "PYTHONPATH": str(cls.root), "PYTHONNOUSERSITE": "1"}
@@ -73,12 +75,13 @@ class CliTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual(report["version"], "0.1.0")
         self.assertEqual(Path(report["python"]["executable"]), self.python)
-        self.assertEqual(report["worker"]["path"], str(self.worker_dir / "geo-worker"))
+        worker_name = "geo-worker.exe" if os.name == "nt" else "geo-worker"
+        self.assertEqual(report["worker"]["path"], str(self.worker_dir / worker_name))
         self.assertTrue(report["checks"]["worker"]["ok"])
         self.assertTrue(report["checks"]["geospatial"]["ok"])
         self.assertIn("pydantic", report["dependencies"])
         self.assertIn("gdal", report["dependencies"])
-        worker = self.worker_dir / "geo-worker"
+        worker = self.worker_dir / worker_name
         saved = worker.read_bytes()
         try:
             worker.unlink()
