@@ -12,6 +12,12 @@ dependencies = [
     "shapely",
 ]
 
+[dependency-groups]
+ci = [
+    "auditwheel==6.8.2; sys_platform == 'linux'",
+    "patchelf==0.17.2.4; sys_platform == 'linux'",
+]
+
 [build-system]
 requires = ["hatchling==1.28.0"]
 build-backend = "hatchling.build"
