@@ -2,7 +2,6 @@ import json
 import os
 import platform
 import shutil
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +31,7 @@ class CliTests(unittest.TestCase):
         command = "portable-geo-spike.exe" if os.name == "nt" else "portable-geo-spike"
         cls.command = cls.root / scripts / command
         cls.env = {**os.environ, "PYTHONPATH": str(cls.root), "PYTHONNOUSERSITE": "1"}
+        cls.env.pop("PYTHONPATH", None)
 
     def run_cli(self, *args):
         return subprocess.run([str(self.python), "-m", "portable_geo_spike", *args], env=self.env, text=True, capture_output=True)
