@@ -118,11 +118,11 @@ jobs:
 
           if [[ "$TARGET" == linux-amd64 ]]; then
             manylinux_image=quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e
-            docker pull "$manylinux_image"
+            podman pull "$manylinux_image"
             start=$(date +%s)
-            docker run --rm \
-              -v "$GITHUB_WORKSPACE:/project" \
-              -v "$CARGO_HOME:/cargo" \
+            podman run --rm \
+              --volume "$GITHUB_WORKSPACE:/project:Z" \
+              --volume "$CARGO_HOME:/cargo:Z" \
               -w /project \
               -e CARGO_HOME=/cargo \
               -e CARGO_TARGET_DIR=/project/native/target \
