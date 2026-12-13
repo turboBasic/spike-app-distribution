@@ -1,6 +1,6 @@
 # Portable Python distribution spike
 
-**Status: in progress (2026-12-13).**
+**Status: complete (2026-12-13).**
 
 ## Ground rules
 
@@ -160,7 +160,7 @@ Read brief §4–7.
 
     Verify: Run local manual extraction and uv examples outside the checkout. Require real mise evidence of correct asset, intact runtime, public launcher and map, plus pin/upgrade with two versions when available. Require independent WSL evidence. Record unavailable runs as NOT RUN.
 
-- [ ] **7.4 The results support a bounded recommendation.** In docs/spike-results.md record clean OS and WSL results, actual tested OS/glibc floors, commands, run links, hashes, compressed and expanded sizes, startup/build durations, failures and remediation in docs/spike-results.md. Recommend validated, validated with constraints or not validated. Mark this scratch plan complete with the execution date after the final commit.
+- [x] **7.4 The results support a bounded recommendation.** In docs/spike-results.md record clean OS and WSL results, actual tested OS/glibc floors, commands, run links, hashes, compressed and expanded sizes, startup/build durations, failures and remediation in docs/spike-results.md. Recommend validated, validated with constraints or not validated. Mark this scratch plan complete with the execution date after the final commit.
 
     Verify: Cross-check all eleven §5 bullets against PASS, FAIL or NOT RUN per applicable host. Require real mise evidence of correct asset, intact runtime, public launcher and map, plus pin/upgrade with two versions when available. Require independent WSL evidence. No PASS without logs or measurements and no compatibility claims below tested baselines.
 
