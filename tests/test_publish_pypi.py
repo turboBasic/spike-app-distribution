@@ -1,0 +1,117 @@
+import copy
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.publish_pypi import TARGETS, validate_bundle, validate_source
+
+
+TAG = "v0.2.0"
+VERSION = "0.2.0"
+REPOSITORY = "turboBasic/spike-app-distribution"
+RUN_ID = 1234
+HEAD_SHA = "a" * 40
+
+
+def _source_records():
+    run = {
+        "id": RUN_ID,
+        "repository": {"full_name": REPOSITORY},
+        "workflow_id": 7,
+        "event": "push",
+        "head_branch": TAG,
+        "head_sha": HEAD_SHA,
+        "status": "completed",
+        "conclusion": "success",
+    }
+    workflow = {"id": 7, "path": ".github/workflows/release.yml"}
+    artifact = {"name": f"portable-python-release-{TAG}-{HEAD_SHA}", "expired": False}
+    return run, workflow, {"artifacts": [artifact]}
+
+
+class PublishPypiSourceTests(unittest.TestCase):
+    def test_accepts_successful_testpypi_release_run(self):
+        result = validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", *_source_records())
+        self.assertEqual(result, (f"portable-python-release-{TAG}-{HEAD_SHA}", HEAD_SHA))
+
+    def test_rejects_wrong_source_identity(self):
+        mutations = (
+            ("run", lambda data: data[0].update(id=RUN_ID + 1)),
+            ("repository", lambda data: data[0]["repository"].update(full_name="attacker/other")),
+            ("workflow", lambda data: data[1].update(path=".github/workflows/ci.yml")),
+            ("event", lambda data: data[0].update(event="workflow_dispatch")),
+            ("conclusion", lambda data: data[0].update(conclusion="failure")),
+            ("tag", lambda data: data[0].update(head_branch="v0.2.1")),
+            ("artifact name", lambda data: data[2]["artifacts"][0].update(name="unexpected-artifact")),
+            ("expired artifact", lambda data: data[2]["artifacts"][0].update(expired=True)),
+        )
+        for label, mutate in mutations:
+            with self.subTest(label=label):
+                records = copy.deepcopy(_source_records())
+                mutate(records)
+                with self.assertRaises(ValueError):
+                    validate_source(REPOSITORY, RUN_ID, TAG, f"refs/tags/{TAG}", *records)
+
+    def test_rejects_dispatch_from_a_different_ref(self):
+        with self.assertRaises(ValueError):
+            validate_source(REPOSITORY, RUN_ID, TAG, "refs/heads/main", *_source_records())
+
+
+class PublishPypiBundleTests(unittest.TestCase):
+    def _bundle(self, root: Path):
+        bundle = root / "bundle"
+        bundle.mkdir()
+        manifest_targets = {}
+        payloads = {"LICENSES.json": b"{}\n", "RELEASE_NOTES.md": b"release notes\n"}
+        for target in TARGETS:
+            suffix = ".zip" if target == "windows-amd64" else ".tar.gz"
+            wheel_name = f"portable_geo_spike-{VERSION}-py3-none-{TARGETS[target]}.whl"
+            archive_name = f"portable-geo-spike-{VERSION}-{target}{suffix}"
+            wheel_bytes = f"wheel:{target}".encode()
+            archive_bytes = f"archive:{target}".encode()
+            payloads[wheel_name] = wheel_bytes
+            payloads[archive_name] = archive_bytes
+            manifest_targets[target] = {
+                "artifacts": {
+                    "wheel": {"filename": wheel_name, "sha256": hashlib.sha256(wheel_bytes).hexdigest()},
+                    "archive": {"filename": archive_name, "sha256": hashlib.sha256(archive_bytes).hexdigest()},
+                },
+            }
+        manifest = {"tag": TAG, "version": VERSION, "distribution": "portable-geo-spike", "targets": manifest_targets}
+        manifest_bytes = (json.dumps(manifest, sort_keys=True) + "\n").encode()
+        payloads["build-manifest.json"] = manifest_bytes
+        for name, content in payloads.items():
+            (bundle / name).write_bytes(content)
+        sums = "".join(f"{hashlib.sha256(content).hexdigest()}  {name}\n" for name, content in sorted(payloads.items()))
+        (bundle / "SHA256SUMS").write_text(sums)
+        return bundle, manifest
+
+    def test_accepts_exact_manifest_and_three_wheels(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle, _ = self._bundle(Path(temporary))
+            output = Path(temporary) / "selected-wheels"
+            wheels = validate_bundle(bundle, TAG, output)
+            self.assertEqual(len(wheels), 3)
+            self.assertEqual({path.name for path in output.iterdir()}, {path.name for path in wheels})
+
+    def test_rejects_digest_manifest_version_or_wheel_set_mismatch(self):
+        for label in ("digest", "manifest version", "wheel set"):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
+                bundle, manifest = self._bundle(Path(temporary))
+                if label == "digest":
+                    wheel = next(bundle.glob("*.whl"))
+                    wheel.write_bytes(b"tampered wheel")
+                elif label == "manifest version":
+                    manifest["version"] = "0.2.1"
+                    (bundle / "build-manifest.json").write_text(json.dumps(manifest))
+                else:
+                    manifest["targets"].pop("windows-amd64")
+                    (bundle / "build-manifest.json").write_text(json.dumps(manifest))
+                with self.assertRaises(ValueError):
+                    validate_bundle(bundle, TAG, Path(temporary) / "selected-wheels")
+
+
+if __name__ == "__main__":
+    unittest.main()
