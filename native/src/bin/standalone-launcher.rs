@@ -4,7 +4,11 @@ fn main() {
     let executable = env::current_exe().unwrap_or_else(|error| fail(error));
     let bin = executable.parent().unwrap_or_else(|| fail("launcher has no parent directory"));
     let runtime = bin.parent().unwrap_or_else(|| fail("launcher is not in a bin directory")).join("runtime");
-    let python = if cfg!(windows) { runtime.join("python.exe") } else { runtime.join("bin/python3.13") };
+    let python = if cfg!(windows) {
+        runtime.join("python/python.exe")
+    } else {
+        runtime.join("python/bin/python3.13")
+    };
     if !python.is_file() {
         fail(format!("bundled Python not found: {}", python.display()));
     }
