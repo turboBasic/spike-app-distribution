@@ -18,7 +18,9 @@ permissions:
 
 jobs:
   publish-pypi:
-    if: github.ref == format('refs/tags/{0}', inputs.tag)
+    if: >-
+      vars.ENABLE_PYPI_PUBLISH == 'true' &&
+      github.ref == format('refs/tags/{0}', inputs.tag)
     runs-on: ubuntu-24.04
     environment: pypi
     permissions:

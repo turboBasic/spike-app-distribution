@@ -2,49 +2,42 @@
 
 This CLI packages a Python geospatial demo and a native Rust worker as either a platform wheel or a relocatable runtime archive. The map uses deterministic simulated terrain; it does not download real terrain.
 
-## Release ownership and registry setup
+## Release channels and publisher setup
 
-The distribution name is `portable-geo-spike`. Before the first release, the owner must check that the name is available and register it on both [PyPI](https://pypi.org/project/portable-geo-spike/) and [TestPyPI](https://test.pypi.org/project/portable-geo-spike/). If either name is already taken, stop and choose a new project name before building: published project names and versions cannot be renamed safely.
+The normalized distribution name is `portable-geo-spike`. Check ownership and availability independently on [PyPI](https://pypi.org/project/portable-geo-spike/) and [TestPyPI](https://test.pypi.org/project/portable-geo-spike/) before configuring either publisher. Existing projects use a normal trusted publisher configured on that project’s publishing settings. If a project does not exist yet, configure a pending publisher from the account settings; it does not reserve the project name and is claimed only after the first successful upload. Stop if the project exists but is not controlled by the intended account, or if ownership/name availability is unclear.
 
-In GitHub repository settings, create protected environments named `github-release`, `pypi` and `testpypi`. Require the release owner’s approval for all three and restrict deployments to version tags. Set repository variables `ENABLE_GITHUB_RELEASE`, `ENABLE_PYPI_PUBLISH` and `ENABLE_TESTPYPI_PUBLISH` to `true` only after their corresponding protection and publisher configuration is ready. With a variable absent or false, its job is skipped. Pull requests and `workflow_dispatch` remain build-only.
+The publisher identities are separate:
 
-Configure the PyPI Trusted Publisher for owner/repository, workflow `.github/workflows/release.yml`, and environment `pypi`. Configure a separate TestPyPI Trusted Publisher with the same owner, repository and workflow, and environment `testpypi`. The workflow publisher jobs use OIDC and need no long-lived upload token. GitHub Release creation uses the `github-release` environment and the workflow’s scoped `contents: write` permission.
+| Registry/channel | Workflow | GitHub environment | Repository variable |
+| --- | --- | --- | --- |
+| GitHub Release archives | `.github/workflows/release.yml` | `github-release` | `ENABLE_GITHUB_RELEASE` |
+| TestPyPI wheels | `.github/workflows/release.yml` | `testpypi` | `ENABLE_TESTPYPI_PUBLISH` |
+| Production PyPI wheels | `.github/workflows/publish-pypi.yml` | `pypi` | `ENABLE_PYPI_PUBLISH` |
+
+Configure the TestPyPI trusted publisher for owner `turboBasic`, repository `spike-app-distribution`, workflow `.github/workflows/release.yml` and environment `testpypi`. Configure the PyPI publisher for the same owner/repository, workflow `.github/workflows/publish-pypi.yml` and environment `pypi`. Use the normal or pending publisher path according to whether the project already exists. Do not create GitHub API-token secrets; both publisher jobs use GitHub OIDC. Configure the GitHub environments with the intended tag restrictions and approval rules before enabling a publisher variable. These instructions describe the required setup; they are not evidence that an account, environment or publisher has been configured.
+
+All three variables are independent and should be absent or `false` by default. `ENABLE_GITHUB_RELEASE` controls only archive/support-file releases. `ENABLE_TESTPYPI_PUBLISH` controls only the TestPyPI tag publisher. `ENABLE_PYPI_PUBLISH` controls only the separate manual PyPI workflow. The release tag workflow has no production PyPI publishing job. Pull requests and manual dispatches of `release.yml` do not publish; the production workflow additionally requires a manual dispatch at the exact version tag and the `pypi` environment approval.
 
 ### TestPyPI rehearsal
 
-Use a new version and the same tag and aggregated workflow artifact that will be considered for release. Enable `ENABLE_TESTPYPI_PUBLISH` only after TestPyPI Trusted Publishing and the `testpypi` approval environment are configured. Push the version tag, approve only the `testpypi` environment, and verify that the job logs check `SHA256SUMS` before uploading the three platform wheels. GitHub Release and production PyPI remain independently gated. Do not rerun or rebuild if the upload is partial.
+After the TestPyPI publisher and environment are configured, set only `ENABLE_TESTPYPI_PUBLISH=true` and push the project’s exact `vX.Y.Z` tag. The release workflow validates the tag against the synchronized project versions, builds native artifacts, and creates the `portable-python-release-<tag>-<commit-sha>` aggregate. Before uploading, it verifies `SHA256SUMS`, checks the aggregate manifest, queries TestPyPI’s version JSON, and stages only wheel filenames absent from the index. A matching existing filename is accepted only when its registry SHA-256 equals the manifest; a mismatch fails and requires a new version.
 
-Download the `portable-python-release-<tag>-<sha>` workflow artifact from the same GitHub run to `tmp/release-bundle`. Fetch the exact Linux wheel from TestPyPI, verify it against that bundle’s recorded digest, then install it with dependencies resolved from PyPI. Run on each native target for platform-specific wheel coverage:
+After a successful TestPyPI upload, `testpypi-install-smoke` runs on macOS ARM64 (`darwin-arm64`), Ubuntu AMD64 (`linux-amd64`) and Windows AMD64 (`windows-amd64`). Each runner downloads its target wheel from TestPyPI, verifies the exact manifest filename and digest, resolves locked runtime dependencies from production PyPI, then installs offline. It runs `--version`, `doctor --json`, `calculate --seed 42 --samples 100000` and `map --seed 42 --output-dir ...`. The `testpypi-smoke-<target>-<commit-sha>` run artifacts retain the wheel record, runtime version, command output and generated map hashes. A successful upload alone does not establish an installation pass.
 
-```sh
-VERSION=0.1.0
-TARGET=linux-amd64
-mkdir -p tmp/testpypi/wheel tmp/testpypi/deps
-(
-  cd tmp/release-bundle
-  sha256sum --check SHA256SUMS
-)
-python -m pip download --index-url https://test.pypi.org/simple --no-deps --only-binary=:all: \
-  --dest tmp/testpypi/wheel "portable-geo-spike==$VERSION"
-uv export --locked --no-dev --no-emit-project --format requirements-txt > tmp/testpypi/requirements.txt
-uv pip download --only-binary=:all: --dest tmp/testpypi/deps \
-  --requirement tmp/testpypi/requirements.txt
-```
+The aggregate `build-manifest.json` records the release `tag`, `version`, `distribution`, and each target’s wheel and archive filenames and SHA-256 values under `targets.<target>.artifacts`. The wheel targets are `darwin-arm64`, `linux-amd64` and `windows-amd64`. Keep the aggregate from the source run; do not rebuild during rehearsal or promotion.
 
-Compare the downloaded wheel with its exact filename and `targets.$TARGET.artifacts.wheel.sha256` digest in the verified `build-manifest.json`:
+### Manual production PyPI promotion
+
+Only after reviewing the TestPyPI run and its three native install records, enable `ENABLE_PYPI_PUBLISH=true` for the promotion window. Dispatch the separate publisher at the same exact version tag, passing the successful `release.yml` run ID and matching tag:
 
 ```sh
-EXPECTED=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["targets"][sys.argv[2]]["artifacts"]["wheel"]["sha256"])' \
-  tmp/release-bundle/build-manifest.json "$TARGET")
-WHEEL=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["targets"][sys.argv[2]]["artifacts"]["wheel"]["filename"])' \
-  tmp/release-bundle/build-manifest.json "$TARGET")
-printf '%s  %s\n' "$EXPECTED" "tmp/testpypi/wheel/$WHEEL" | sha256sum --check
-UV_TOOL_DIR="$PWD/tmp/testpypi/tools" UV_TOOL_BIN_DIR="$PWD/tmp/testpypi/bin" \
-  uv tool install --python 3.13 --no-index --find-links tmp/testpypi/deps \
-  "tmp/testpypi/wheel/$WHEEL"
+TAG=vX.Y.Z
+SOURCE_RUN_ID=<successful-release-run-id>
+gh workflow run publish-pypi.yml --ref "$TAG" \
+  -f source_run_id="$SOURCE_RUN_ID" -f tag="$TAG"
 ```
 
-Use the wheel filename and target from the manifest on macOS and Windows. Run the installed command’s `--version`, `doctor --json`, `calculate --seed 42 --samples 100000` and `map --output-dir <external-directory>`. Keep the dependency wheel directory and tool home isolated so the check cannot use packages from the checkout. Preserve the fetched wheel, its SHA-256, command output and generated map files as rehearsal evidence.
+The workflow requires the dispatch ref to equal `refs/tags/<tag>`. Through GitHub’s API it checks the source run’s repository, workflow path, push event, conclusion, tag and aggregate artifact name. It downloads that run’s `portable-python-release-<tag>-<commit-sha>` artifact, runs `sha256sum --check`, validates the manifest tag/version and exact three-wheel set, then queries PyPI and publishes only missing, digest-matching wheels after the `pypi` environment gate. It does not rebuild or import project code from the artifact. Leave `ENABLE_PYPI_PUBLISH` absent or `false` outside the promotion window.
 
 ### Partial release recovery
 
