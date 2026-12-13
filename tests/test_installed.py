@@ -87,17 +87,22 @@ import os
 import pathlib
 import re
 import sys
+import numpy
 import pyproj
 import pyproj._crs
 import rasterio
 import rasterio._base
 import rasterio._env
+from rasterio.io import MemoryFile
 import shapely
 import shapely.lib
 
 pyproj.Transformer.from_crs("EPSG:4326", "EPSG:32632", always_xy=True).transform(8.2417, 50.0782)
 with rasterio.Env() as environment:
     environment.drivers()
+with MemoryFile() as memory_file:
+    with memory_file.open(driver="GTiff", width=1, height=1, count=1, dtype="uint8") as dataset:
+        dataset.write(numpy.zeros((1, 1, 1), dtype="uint8"))
 
 if sys.platform == "darwin":
     dyld = ctypes.CDLL(None)
@@ -132,13 +137,20 @@ native_libraries = [
     path for path in set(loaded)
     if any(token in pathlib.Path(path).name.lower() for token in ("gdal", "proj", "geos"))
 ]
+native_components = {
+    component: [path for path in native_libraries if component in pathlib.Path(path).name.lower()]
+    for component in ("gdal", "proj", "geos")
+}
 if os.name != "nt" and sys.platform != "darwin":
-    native_libraries.extend([path for path in (pyproj._crs.__file__, rasterio._base.__file__, shapely.lib.__file__) if any(token in pathlib.Path(path).name.lower() for token in ("gdal", "proj", "geos"))])
+    for component, extension in (("gdal", rasterio._base), ("proj", pyproj._crs), ("geos", shapely.lib)):
+        if not native_components[component]:
+            native_components[component] = [extension.__file__]
 print(json.dumps({
     "proj_data": pyproj.datadir.get_data_dir(),
     "gdal_data": rasterio._env.GDALDataFinder().search(),
     "extensions": [pyproj._crs.__file__, rasterio._base.__file__, shapely.lib.__file__],
     "native_libraries": sorted(native_libraries),
+    "native_components": native_components,
 }))
 """
     isolated_env = {key: value for key, value in env.items() if not key.startswith("PYTHON")}
@@ -150,6 +162,11 @@ def _native_relative(native: dict[str, object], runtime: Path) -> dict[str, obje
     for key, value in native.items():
         if key in {"extensions", "native_libraries"}:
             relative[key] = sorted(Path(path).resolve().relative_to(runtime.resolve()).as_posix() for path in value)
+        elif key == "native_components":
+            relative[key] = {
+                component: sorted(Path(path).resolve().relative_to(runtime.resolve()).as_posix() for path in paths)
+                for component, paths in value.items()
+            }
         else:
             relative[key] = Path(value).resolve().relative_to(runtime.resolve()).as_posix()
     return relative
@@ -307,8 +324,7 @@ class InstalledTests(unittest.TestCase):
 
     def _assert_bundled_native_libraries(self, native: dict[str, object], runtime: Path) -> None:
         self.assertTrue(all(Path(path).resolve().is_relative_to(runtime.resolve()) for path in native["extensions"]))
-        for component in ("gdal", "proj", "geos"):
-            libraries = [path for path in native["native_libraries"] if component in Path(path).name.lower()]
+        for component, libraries in native["native_components"].items():
             self.assertTrue(libraries, f"no loaded {component} library found")
             self.assertTrue(all(Path(path).resolve().is_relative_to(runtime.resolve()) for path in libraries), libraries)
 
