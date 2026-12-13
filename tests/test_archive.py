@@ -138,15 +138,16 @@ class ArchiveTests(unittest.TestCase):
             _member_name("release-1.0.0-target", Path("../escape"))
 
     def test_archive_rejects_missing_resources_and_bad_modes(self):
+        target = TARGETS[(platform.system(), platform.machine())]
         with tempfile.TemporaryDirectory() as temporary:
             staging = Path(temporary) / "staging"
             (staging / "runtime").mkdir(parents=True)
             (staging / "bin").mkdir()
             (staging / "LICENSES").mkdir()
-            launcher = staging / "bin" / "portable-geo-spike"
+            launcher = staging / "bin" / ("portable-geo-spike.exe" if target == "windows-amd64" else "portable-geo-spike")
             launcher.write_bytes(b"launcher")
             launcher.chmod(0o644)
-            worker = staging / "runtime" / "portable_geo_spike" / "bin" / "geo-worker"
+            worker = staging / "runtime" / "portable_geo_spike" / "bin" / ("geo-worker.exe" if target == "windows-amd64" else "geo-worker")
             worker.parent.mkdir(parents=True)
             worker.write_bytes(b"worker")
             worker.chmod(0o755)
@@ -155,23 +156,25 @@ class ArchiveTests(unittest.TestCase):
                 json.dumps({
                     "distribution": "example",
                     "version": "1.0.0",
-                    "target": "darwin-arm64",
+                    "target": target,
                     "worker_sha256": hashlib.sha256(b"worker").hexdigest(),
                     "launcher_sha256": hashlib.sha256(b"launcher").hexdigest(),
                 })
             )
-            with self.assertRaisesRegex(RuntimeError, "not executable"):
-                _validate_staging(staging, "darwin-arm64", "example-1.0.0-darwin-arm64")
-            launcher.chmod(0o755)
-            worker.chmod(0o644)
-            with self.assertRaisesRegex(RuntimeError, "worker is not executable"):
-                _validate_staging(staging, "darwin-arm64", "example-1.0.0-darwin-arm64")
-            worker.chmod(0o755)
+            if target != "windows-amd64":
+                with self.assertRaisesRegex(RuntimeError, "not executable"):
+                    _validate_staging(staging, target, _archive_root("example", "1.0.0", target))
+                launcher.chmod(0o755)
+                worker.chmod(0o644)
+                with self.assertRaisesRegex(RuntimeError, "worker is not executable"):
+                    _validate_staging(staging, target, _archive_root("example", "1.0.0", target))
+                worker.chmod(0o755)
             shutil.rmtree(staging / "LICENSES")
             with self.assertRaisesRegex(RuntimeError, "runtime or LICENSES"):
-                _validate_staging(staging, "darwin-arm64", "example-1.0.0-darwin-arm64")
+                _validate_staging(staging, target, _archive_root("example", "1.0.0", target))
 
     def test_archive_rejects_build_path_in_manifest_and_escaping_symlink(self):
+        target = TARGETS[(platform.system(), platform.machine())]
         with tempfile.TemporaryDirectory() as temporary:
             parent = Path(temporary)
             staging = parent / "staging"
@@ -179,24 +182,24 @@ class ArchiveTests(unittest.TestCase):
             (staging / "bin").mkdir()
             (staging / "LICENSES").mkdir()
             (staging / "LICENSES" / "LICENSE").write_text("license")
-            launcher = staging / "bin" / "portable-geo-spike"
+            launcher = staging / "bin" / ("portable-geo-spike.exe" if target == "windows-amd64" else "portable-geo-spike")
             launcher.write_bytes(b"launcher")
             launcher.chmod(0o755)
-            worker = staging / "runtime" / "portable_geo_spike" / "bin" / "geo-worker"
+            worker = staging / "runtime" / "portable_geo_spike" / "bin" / ("geo-worker.exe" if target == "windows-amd64" else "geo-worker")
             worker.parent.mkdir(parents=True)
             worker.write_bytes(b"worker")
             worker.chmod(0o755)
             manifest = {
                 "distribution": "example",
                 "version": "1.0.0",
-                "target": "darwin-arm64",
+                "target": target,
                 "worker_sha256": hashlib.sha256(b"worker").hexdigest(),
                 "launcher_sha256": hashlib.sha256(b"launcher").hexdigest(),
                 "source": str(parent.resolve()),
             }
             (staging / "release-manifest.json").write_text(json.dumps(manifest))
             with self.assertRaisesRegex(RuntimeError, "build or staging path"):
-                _validate_staging(staging, "darwin-arm64", "example-1.0.0-darwin-arm64")
+                _validate_staging(staging, target, _archive_root("example", "1.0.0", target))
             manifest.pop("source")
             (staging / "release-manifest.json").write_text(json.dumps(manifest))
             outside = parent / "outside"
@@ -206,7 +209,7 @@ class ArchiveTests(unittest.TestCase):
             except (OSError, NotImplementedError):
                 self.skipTest("symlink creation is unavailable on this host")
             with self.assertRaisesRegex(RuntimeError, "symlink escapes"):
-                _validate_staging(staging, "darwin-arm64", "example-1.0.0-darwin-arm64")
+                _validate_staging(staging, target, _archive_root("example", "1.0.0", target))
 
 
 if __name__ == "__main__":
