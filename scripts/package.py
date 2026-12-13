@@ -13,7 +13,7 @@ import sys
 import tarfile
 import tomllib
 import zipfile
-from email.parser import Parser
+from email.parser import BytesParser, Parser
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +75,7 @@ def _remove_direct_wheel_reference(site_packages: Path, name: str, version: str)
     normalize = lambda value: re.sub(r"[-_.]+", "-", value).lower()
     matches = []
     for metadata_path in site_packages.glob("*.dist-info/METADATA"):
-        metadata = Parser().parsestr(metadata_path.read_text())
+        metadata = BytesParser().parsebytes(metadata_path.read_bytes())
         if normalize(metadata.get("Name", "")) == normalize(name) and metadata.get("Version") == version:
             matches.append(metadata_path.parent / "direct_url.json")
     if len(matches) != 1:
