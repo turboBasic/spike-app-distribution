@@ -158,7 +158,7 @@ jobs:
           $distro = 'portable-geo-phase7'
           if (Get-Command wsl.exe -ErrorAction SilentlyContinue) {
             $names = @(& wsl.exe --list --quiet 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() })
-            if ($names -contains $distro) {
+            if ($names -ccontains $distro) {
               & wsl.exe --unregister $distro
               if ($LASTEXITCODE -ne 0) { throw "Failed to unregister ephemeral distro $distro" }
             }
