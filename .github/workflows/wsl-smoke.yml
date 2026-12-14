@@ -75,7 +75,7 @@ jobs:
           $sums = Join-Path $env:RUNNER_TEMP 'ubuntu-SHA256SUMS'
           Invoke-WebRequest -Uri $url -OutFile $rootfs
           Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/releases/noble/current/SHA256SUMS' -OutFile $sums
-          $sumLines = @(Get-Content $sums | Where-Object { $_ -match 'ubuntu-noble-wsl-amd64-wsl\.rootfs\.tar\.gz$' })
+          $sumLines = @(Get-Content $sums | Where-Object { $_ -cmatch 'ubuntu-noble-wsl-amd64-wsl\.rootfs\.tar\.gz$' })
           if ($sumLines.Count -ne 1 -or ($sumLines[0] -split '\s+')[0] -cne $expected) {
             throw 'Canonical SHA256SUMS no longer matches the pinned Ubuntu Noble WSL rootfs digest'
           }
