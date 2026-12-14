@@ -197,12 +197,28 @@ jobs:
           actual=$(sha256sum "$archive" | cut -d' ' -f1)
           test "$actual" = "$expected"
           test "$(sha256sum "$wheel" | cut -d' ' -f1)" = "$wheel_expected"
-          archive_names=$(tar -tzf "$archive")
-          printf '%s\n' "$archive_names" | awk 'BEGIN{ok=1} /^\// || /(^|\/)\.\.($|\/)/ {ok=0} END{exit !ok}'
-          archive_listing=$(tar -tvzf "$archive")
-          printf '%s\n' "$archive_listing" | awk 'BEGIN{ok=1} substr($0,1,1)!="-" && substr($0,1,1)!="d" {ok=0} END{exit !ok}'
-          archive_expanded_bytes=$(tar -tzf "$archive" | while IFS= read -r member; do tar -xOzf "$archive" "$member" 2>/dev/null | wc -c; done | awk '{sum += $1} END {print sum+0}')
-          printf 'archive_expanded_file_bytes=%s\n' "$archive_expanded_bytes"
+          archive_expanded_bytes=$("$WSL_PYTHON" - "$archive" <<'PY'
+          import pathlib, posixpath, sys, tarfile
+          total = 0
+          root = pathlib.Path(sys.argv[1]).name.removesuffix('.tar.gz')
+          with tarfile.open(sys.argv[1], 'r:gz') as bundle:
+              for member in bundle.getmembers():
+                  path = pathlib.PurePosixPath(member.name)
+                  if path.is_absolute() or '..' in path.parts or not path.parts or path.parts[0] != root:
+                      raise SystemExit(f'unsafe archive member path: {member.name!r}')
+                  if not (member.isfile() or member.isdir() or member.issym()):
+                      raise SystemExit(f'unsupported archive member type: {member.name!r}')
+                  if member.issym():
+                      target = pathlib.PurePosixPath(member.linkname)
+                      resolved = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), member.linkname))
+                      if target.is_absolute() or resolved == '..' or resolved.startswith('../') or pathlib.PurePosixPath(resolved).parts[0] != root:
+                          raise SystemExit(f'unsafe archive symlink: {member.name!r} -> {member.linkname!r}')
+                  if member.isfile():
+                      total += member.size
+          print(total)
+          PY
+          )
+          printf 'archive_expanded_regular_file_bytes=%s\n' "$archive_expanded_bytes"
           mkdir -p "$HOME/portable geo 測試" "$HOME/portable geo outputs" "$HOME/portable geo cache" "$HOME/wheel install 東京" "$HOME/read-only install" "$HOME/fresh wheel cache"
           tar -xzf "$archive" -C "$HOME/portable geo 測試"
           root=$(basename "$archive" .tar.gz)
@@ -260,7 +276,6 @@ jobs:
           relocated="$HOME/second relocated geo test/bin/portable-geo-spike"
           env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$relocated" doctor --json
           stat -c '%n %s bytes' "$HOME/portable geo outputs/archive-map/"*
-          printf 'archive_expanded_regular_file_bytes=%s\n' "$archive_expanded_bytes"
           printf 'wheel_expanded_file_bytes=%s\n' "$("$WSL_PYTHON" -c 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(sum(i.file_size for i in z.infolist()))' "$wheel")"
           '@ | Set-Content -Path $scriptPath -Encoding utf8NoBOM
           (Get-Content -Raw $scriptPath).Replace("`r`n", "`n") | Set-Content -Path $scriptPath -Encoding utf8NoBOM -NoNewline
