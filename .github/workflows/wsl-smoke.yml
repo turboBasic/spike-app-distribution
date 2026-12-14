@@ -94,7 +94,7 @@ jobs:
           $identity = (& wsl.exe --distribution $distro --user root --exec bash -lc 'source /etc/os-release; printf "%s|%s|%s" "$ID" "$(uname -m)" "$(uname -r)"' 2>&1 | Out-String).Trim()
           "guest_identity=$identity" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
           $parts = $identity.Split('|')
-          if ($parts.Count -ne 3 -or $parts[0] -cne 'ubuntu' -or $parts[1] -cne 'x86_64' -or $parts[2] -notcmatch 'microsoft-standard-WSL2') {
+          if ($parts.Count -ne 3 -or $parts[0] -cne 'ubuntu' -or $parts[1] -cne 'x86_64' -or $parts[2] -cnotmatch 'microsoft-standard-WSL2') {
             throw "Imported guest is not Ubuntu x86_64 on WSL2: $identity"
           }
 
