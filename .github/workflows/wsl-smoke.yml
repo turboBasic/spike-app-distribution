@@ -165,9 +165,8 @@ jobs:
           printf 'export PATH=%q:%q:$PATH\n' "$(dirname "$uv")" "$(dirname "$python")" > "$HOME/env.sh"
           printf 'export WSL_PYTHON=%q\nexport WSL_UV=%q\n' "$python" "$uv" >> "$HOME/env.sh"
           . "$HOME/env.sh"
-          uv export --project "$source_root" --locked --no-dev --no-emit-project --format requirements.txt > "$HOME/requirements.txt"
-          python -m pip download --only-binary=:all: --require-hashes --index-url https://pypi.org/simple --dest "$HOME/wheelhouse" --requirement "$HOME/requirements.txt"
-          uv venv --python "$python" "$HOME/wheel install/.venv"
+          export UV_PROJECT_ENVIRONMENT="$HOME/wheel install 東京/.venv"
+          uv sync --project "$source_root" --locked --no-install-project --no-build --python "$python"
           '@ | Set-Content -Path $setupPath -Encoding utf8NoBOM
           (Get-Content -Raw $setupPath).Replace("`r`n", "`n") | Set-Content -Path $setupPath -Encoding utf8NoBOM -NoNewline
           $sourcePath = (Resolve-Path source).Path
@@ -214,8 +213,7 @@ jobs:
           test -s "$HOME/portable geo outputs/archive-map/metadata.json"
 
           wheel_dir="$HOME/wheel install 東京"
-          uv pip install --offline --no-index --find-links "$HOME/wheelhouse" --python "$wheel_dir/.venv/bin/python" --requirement "$HOME/requirements.txt"
-          uv pip install --offline --no-index --find-links "$HOME/wheelhouse" --python "$wheel_dir/.venv/bin/python" --no-deps "$wheel"
+          uv pip install --offline --python "$wheel_dir/.venv/bin/python" --no-deps --no-build "$wheel"
           "$wheel_dir/.venv/bin/portable-geo-spike" --version
           "$wheel_dir/.venv/bin/portable-geo-spike" doctor --json
           "$wheel_dir/.venv/bin/portable-geo-spike" calculate --seed 42 --samples 100000
@@ -235,12 +233,20 @@ jobs:
 
           install="$HOME/read-only install"
           cp -a "$HOME/portable geo 測試/$root" "$install/"
-          chmod -R a-w "$install/$root"
           mkdir -p "$HOME/writable output" "$HOME/writable cache"
-          env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/writable cache" "$install/$root/bin/portable-geo-spike" map --seed 42 --output-dir "$HOME/writable output/map"
+          chmod -R a-w "$install/$root"
+          if find "$install/$root" -type f -perm /222 -print -quit | grep -q .; then echo 'read-only install still has writable files' >&2; exit 1; fi
+          if id wsl-smoke >/dev/null 2>&1; then userdel -r wsl-smoke; fi
+          useradd --create-home --shell /bin/bash wsl-smoke
+          chown -R root:root "$install/$root"
+          chmod 755 "$install" "$HOME" "$HOME/writable output" "$HOME/writable cache"
+          chmod -R a+rX "$install/$root"
+          chmod -R a+w "$HOME/writable output" "$HOME/writable cache"
+          runuser -u wsl-smoke -- env -i HOME=/home/wsl-smoke PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/writable cache" "$install/$root/bin/portable-geo-spike" map --seed 42 --output-dir "$HOME/writable output/map"
           test -s "$HOME/writable output/map/elevation.tif"
           test -s "$HOME/writable output/map/elevation-map.png"
           test -s "$HOME/writable output/map/metadata.json"
+          printf 'readonly_install=PASS (unprivileged uid=%s; install files have no write bits; output/cache writable)\n' "$(id -u wsl-smoke)"
           chmod -R u+w "$install/$root"
           mv "$install/$root" "$HOME/relocated geo test"
           rmdir "$install"
@@ -258,8 +264,10 @@ jobs:
           $scriptLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $scriptPath).Trim()
           $archiveLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $archive.FullName).Trim()
           $wheelLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $wheel.FullName).Trim()
-          & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $scriptLinux $archiveLinux $wheelLinux $actual $wheelActual 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
-          if ($LASTEXITCODE -ne 0) { throw "WSL offline smoke failed with exit code $LASTEXITCODE" }
+          $smokeOutput = & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $scriptLinux $archiveLinux $wheelLinux $actual $wheelActual 2>&1
+          $smokeExit = $LASTEXITCODE
+          $smokeOutput | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
+          if ($smokeExit -ne 0) { throw "WSL offline smoke failed with exit code $smokeExit" }
           'result=PASS: archive smoke, fresh offline wheel install, read-only install, Unicode path, semantic comparison, expanded sizes, and two relocations; startup timing not run' >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
           'WSL smoke PASS: archive, fresh wheel install, read-only install, Unicode path, semantic comparison, expanded sizes and two relocations; startup timing not run.' >> $env:GITHUB_STEP_SUMMARY
 
