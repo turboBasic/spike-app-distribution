@@ -1,6 +1,6 @@
 # Portable Python spike results
 
-Evidence updated 2026-12-13. `PASS` is limited to the named host and collected evidence below; `PARTIAL` means only the explicitly named subchecks passed; `NOT RUN` is not a pass. The Linux artifact's WSL2 run is tracked separately from native Linux.
+Evidence updated 2026-12-14. `PASS` is limited to the named host and collected evidence below; `PARTIAL` means only the explicitly named subchecks passed; `NOT RUN` is not a pass. The Linux artifact's WSL2 run is tracked separately from native Linux. Registry status in the original 2026-12-13 checkpoint below has since been superseded by the v0.3.3 TestPyPI and PyPI records.
 
 | Acceptance check | macOS ARM64 | Ubuntu/Linux AMD64 | Windows AMD64 | WSL2 Ubuntu AMD64 |
 |---|---|---|---|---|
@@ -76,7 +76,7 @@ Inspection-evidence artifacts were also uploaded for each runner: Linux 22,145 b
 
 `README.md` documents the package-name availability check, PyPI and TestPyPI registration, protected environment names and approvals, trusted publisher fields, a TestPyPI-only tag rehearsal, digest verification of the exact fetched wheel, offline installation using pre-resolved PyPI dependency wheels, and hash-based recovery for partial uploads. `release.yml` gates TestPyPI separately with `ENABLE_TESTPYPI_PUBLISH`, the `testpypi` environment, aggregation success and a tag push; its OIDC job verifies the same bundle and publishes only its wheel files. Workflow dispatch cannot reach this job.
 
-Local verification: `yq` parsed `release.yml`; the documented flags, environment names, aggregate artifact name, bundle filenames and TestPyPI endpoint match the workflow and `aggregate.py`. The command flow was reviewed against the locked project dependency export and aggregate manifest schema. `git diff --check` and `mise exec -- prek run --all-files` passed. Registry name availability, account registration, approval configuration, Trusted Publisher setup, tag-triggered TestPyPI upload, registry digest retrieval and installed commands are **NOT RUN** because registry authorization and setup are not available. After explicit authorization, follow the README rehearsal on a new version and retain the downloaded wheel, manifest, digest and command outputs.
+Historical checkpoint (2026-12-13): local verification parsed `release.yml` and matched the README flags, environments, aggregate artifact, bundle filenames and TestPyPI endpoint to the workflow and `aggregate.py`; the command flow was checked against the locked dependency export and manifest schema. At that checkpoint, registry name/account setup, approvals, Trusted Publisher setup, upload, registry digest retrieval and installed commands were **NOT RUN**. The later v0.3.3 TestPyPI rehearsal and production PyPI promotion, including upload, matching registry/manifest hashes and all three target install/CLI smoke jobs, are recorded below.
 
 ## Phase 7.3 installation instructions and local checks
 
