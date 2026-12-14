@@ -6,12 +6,27 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      smoke_recovery:
+        description: Re-run only the TestPyPI smoke checks from a successful source build
+        required: false
+        type: boolean
+        default: false
+      source_run_id:
+        description: Existing release run ID for smoke recovery
+        required: false
+        type: string
+      source_tag:
+        description: Exact source release tag for smoke recovery
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   validate-version:
+    if: github.event_name != 'workflow_dispatch' || inputs.smoke_recovery != true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,6 +69,7 @@ jobs:
           PY
 
   native-builds:
+    if: github.event_name != 'workflow_dispatch' || inputs.smoke_recovery != true
     needs: validate-version
     # ci.yml checks geo-worker --version during build and the staged launcher --version in test_installed.py.
     uses: ./.github/workflows/ci.yml
@@ -136,7 +152,7 @@ jobs:
         working-directory: tmp/release-bundle
         run: |
           mkdir release-assets
-          cp *.tar.gz *.zip build-manifest.json LICENSES.json release-assets/
+          cp ./*.tar.gz ./*.zip build-manifest.json LICENSES.json release-assets/
           sed -E '/\.whl.*SHA-256/d' RELEASE_NOTES.md > release-assets/RELEASE_NOTES.md
           { for file in release-assets/*.tar.gz release-assets/*.zip release-assets/build-manifest.json release-assets/LICENSES.json release-assets/RELEASE_NOTES.md; do (cd release-assets && sha256sum "${file#release-assets/}"); done; } > release-assets/SHA256SUMS
           cp release-assets/SHA256SUMS release-assets/RELEASE_NOTES.md .
@@ -153,36 +169,8 @@ jobs:
           --title "Portable Geo Spike $TAG"
           --notes-file tmp/release-bundle/RELEASE_NOTES.md
 
-  publish-pypi:
-    if: >-
-      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
-      vars.ENABLE_PYPI_PUBLISH == 'true' &&
-      needs.aggregate.result == 'success'
-    needs: aggregate
-    runs-on: ubuntu-24.04
-    environment: pypi
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: portable-python-release-${{ github.ref_name }}-${{ github.sha }}
-          path: tmp/release-bundle
-
-      - name: Verify aggregate bundle bytes
-        working-directory: tmp/release-bundle
-        run: sha256sum --check SHA256SUMS
-
-      - name: Select tested wheels
-        run: mkdir tmp/pypi && cp tmp/release-bundle/*.whl tmp/pypi/
-
-      - name: Publish tested wheels with Trusted Publishing
-        uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # release/v1
-        with:
-          packages-dir: tmp/pypi
-          skip-existing: false
-
   publish-testpypi-rehearsal:
+    name: TestPyPI wheel publisher
     if: >-
       github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
       vars.ENABLE_TESTPYPI_PUBLISH == 'true' &&
@@ -191,8 +179,13 @@ jobs:
     runs-on: ubuntu-24.04
     environment: testpypi
     permissions:
+      contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: portable-python-release-${{ github.ref_name }}-${{ github.sha }}
@@ -205,9 +198,276 @@ jobs:
       - name: Select tested wheels
         run: mkdir tmp/pypi && cp tmp/release-bundle/*.whl tmp/pypi/
 
+      - name: Query TestPyPI and stage only missing matching wheels
+        id: upload_plan
+        run: >-
+          python scripts/publish_pypi.py prepare-upload
+          --index-url https://test.pypi.org/pypi
+          --manifest tmp/release-bundle/build-manifest.json
+          --source-dir tmp/pypi
+          --output-dir tmp/pypi-missing
+          --output "$GITHUB_OUTPUT"
+
       - name: Publish tested wheels to TestPyPI
+        if: steps.upload_plan.outputs.has_missing == 'true'
         uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # release/v1
         with:
-          packages-dir: tmp/pypi
+          packages-dir: tmp/pypi-missing
           repository-url: https://test.pypi.org/legacy/
           skip-existing: false
+
+  testpypi-install-smoke:
+    name: TestPyPI install smoke (${{ matrix.target }})
+    needs: publish-testpypi-rehearsal
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runs-on: macos-15
+          - target: linux-amd64
+            runs-on: ubuntu-24.04
+          - target: windows-amd64
+            runs-on: windows-2022
+    runs-on: ${{ matrix.runs-on }}
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: read
+    env:
+      UV_LINK_MODE: copy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+
+      - name: Download aggregate manifest from this release run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-python-release-${{ github.ref_name }}-${{ github.sha }}
+          path: tmp/release-bundle
+
+      - name: Select expected wheel for this native target
+        id: wheel
+        env:
+          TARGET: ${{ matrix.target }}
+        run: >-
+          uv run --locked --no-sync python scripts/publish_pypi.py wheel-info
+          --manifest tmp/release-bundle/build-manifest.json
+          --target "$TARGET"
+          --output "$GITHUB_OUTPUT"
+
+      - name: Download exact wheel from TestPyPI and verify its digest
+        env:
+          TARGET: ${{ matrix.target }}
+          WHEEL_VERSION: ${{ steps.wheel.outputs.version }}
+          WHEEL_FILENAME: ${{ steps.wheel.outputs.filename }}
+        run: |
+          set -euo pipefail
+          wheel_dir="tmp/testpypi/$TARGET/wheel"
+          mkdir -p "$wheel_dir"
+          uv run --locked --no-sync python scripts/publish_pypi.py download-testpypi-wheel \
+            --version "$WHEEL_VERSION" --destination "$wheel_dir"
+          test -f "$wheel_dir/$WHEEL_FILENAME"
+          uv run --locked --no-sync python scripts/publish_pypi.py verify-wheel \
+            --manifest tmp/release-bundle/build-manifest.json \
+            --target "$TARGET" --wheel "$wheel_dir/$WHEEL_FILENAME" \
+            > "tmp/testpypi/$TARGET/verified-wheel.json"
+
+      - name: Resolve locked runtime dependencies from PyPI and install offline
+        env:
+          TARGET: ${{ matrix.target }}
+          WHEEL_FILENAME: ${{ steps.wheel.outputs.filename }}
+        run: |
+          set -euo pipefail
+          root="tmp/testpypi/$TARGET"
+          mkdir -p "$root/dependencies"
+          uv export --locked --no-dev --no-emit-project --format requirements-txt > "$root/requirements.txt"
+          python -m pip download --only-binary=:all: --index-url https://pypi.org/simple \
+            --dest "$root/dependencies" --requirement "$root/requirements.txt"
+          uv venv --python 3.13 "$root/venv"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python_path="$root/venv/Scripts/python.exe"
+          else
+            python_path="$root/venv/bin/python"
+          fi
+          uv pip install --offline --no-index --find-links "$root/dependencies" \
+            --python "$python_path" "$root/wheel/$WHEEL_FILENAME"
+
+      - name: Run installed CLI checks and record map hashes
+        env:
+          TARGET: ${{ matrix.target }}
+          RUNNER_OS: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          root="tmp/testpypi/$TARGET"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cli="$root/venv/Scripts/portable-geo-spike.exe"
+          else
+            cli="$root/venv/bin/portable-geo-spike"
+          fi
+          python --version > "$root/python-version.txt" 2>&1
+          "$cli" --version > "$root/version.txt" 2>&1
+          "$cli" doctor --json > "$root/doctor.json" 2>&1
+          "$cli" calculate --seed 42 --samples 100000 > "$root/calculate.txt" 2>&1
+          "$cli" map --seed 42 --output-dir "$root/map" > "$root/map.txt" 2>&1
+          python - "$root/map" > "$root/map-sha256sums.json" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          files = sorted(Path(sys.argv[1]).iterdir())
+          hashes = {
+              path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+              for path in files
+              if path.is_file()
+          }
+          print(json.dumps(hashes, indent=2, sort_keys=True))
+          PY
+
+      - name: Retain native TestPyPI installation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: testpypi-smoke-${{ matrix.target }}-${{ github.sha }}
+          path: tmp/testpypi/${{ matrix.target }}/
+          if-no-files-found: warn
+
+  validate-smoke-recovery-source:
+    if: github.event_name == 'workflow_dispatch' && inputs.smoke_recovery == true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact_name: ${{ steps.source.outputs.artifact_name }}
+      head_sha: ${{ steps.source.outputs.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch source run records
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN_ID" > "$RUNNER_TEMP/source-run.json"
+          workflow_id=$(jq -er '.workflow_id' "$RUNNER_TEMP/source-run.json")
+          gh api "repos/$REPOSITORY/actions/workflows/$workflow_id" > "$RUNNER_TEMP/source-workflow.json"
+          gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/source-artifacts.json"
+          gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/source-jobs.json"
+      - name: Validate source release identity
+        id: source
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          TAG: ${{ inputs.source_tag }}
+        run: >-
+          python scripts/publish_pypi.py validate-smoke-source
+          --repository "$REPOSITORY" --source-run-id "$SOURCE_RUN_ID" --tag "$TAG"
+          --run "$RUNNER_TEMP/source-run.json" --workflow "$RUNNER_TEMP/source-workflow.json"
+          --artifacts "$RUNNER_TEMP/source-artifacts.json" --jobs "$RUNNER_TEMP/source-jobs.json"
+          --output "$GITHUB_OUTPUT"
+
+  testpypi-smoke-recovery:
+    name: TestPyPI smoke recovery (${{ matrix.target }})
+    needs: validate-smoke-recovery-source
+    if: github.event_name == 'workflow_dispatch' && inputs.smoke_recovery == true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runs-on: macos-15
+          - target: linux-amd64
+            runs-on: ubuntu-24.04
+          - target: windows-amd64
+            runs-on: windows-2022
+    runs-on: ${{ matrix.runs-on }}
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: read
+      actions: read
+    env:
+      UV_LINK_MODE: copy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Download exact aggregate from source run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.validate-smoke-recovery-source.outputs.artifact_name }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: tmp/release-bundle
+      - name: Verify aggregate and select target wheel
+        id: wheel
+        env:
+          TARGET: ${{ matrix.target }}
+          TAG: ${{ inputs.source_tag }}
+        run: |
+          set -euo pipefail
+          (cd tmp/release-bundle && sha256sum --check SHA256SUMS)
+          uv run --locked --no-sync python scripts/publish_pypi.py validate-bundle --bundle-dir tmp/release-bundle --tag "$TAG" --wheel-dir tmp/verified-wheels
+          uv run --locked --no-sync python scripts/publish_pypi.py wheel-info --manifest tmp/release-bundle/build-manifest.json --target "$TARGET" --output "$GITHUB_OUTPUT"
+      - name: Download and verify already-published TestPyPI wheel
+        env:
+          TARGET: ${{ matrix.target }}
+          WHEEL_VERSION: ${{ steps.wheel.outputs.version }}
+          WHEEL_FILENAME: ${{ steps.wheel.outputs.filename }}
+        run: |
+          set -euo pipefail
+          root="tmp/testpypi/$TARGET"
+          mkdir -p "$root/wheel"
+          uv run --locked --no-sync python scripts/publish_pypi.py download-testpypi-wheel --version "$WHEEL_VERSION" --destination "$root/wheel"
+          uv run --locked --no-sync python scripts/publish_pypi.py verify-wheel --manifest tmp/release-bundle/build-manifest.json --target "$TARGET" --wheel "$root/wheel/$WHEEL_FILENAME" > "$root/verified-wheel.json"
+      - name: Download production dependencies and install offline
+        env:
+          TARGET: ${{ matrix.target }}
+          WHEEL_FILENAME: ${{ steps.wheel.outputs.filename }}
+        run: |
+          set -euo pipefail
+          root="tmp/testpypi/$TARGET"
+          mkdir -p "$root/dependencies"
+          uv export --locked --no-dev --no-emit-project --format requirements-txt > "$root/requirements.txt"
+          python -m pip download --only-binary=:all: --index-url https://pypi.org/simple --dest "$root/dependencies" --requirement "$root/requirements.txt"
+          uv venv --python 3.13 "$root/venv"
+          if [[ "$RUNNER_OS" == Windows ]]; then python_path="$root/venv/Scripts/python.exe"; else python_path="$root/venv/bin/python"; fi
+          uv pip install --offline --no-index --find-links "$root/dependencies" --python "$python_path" "$root/wheel/$WHEEL_FILENAME"
+      - name: Run native CLI checks and record map hashes
+        env:
+          TARGET: ${{ matrix.target }}
+          RUNNER_OS: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          root="tmp/testpypi/$TARGET"
+          if [[ "$RUNNER_OS" == Windows ]]; then cli="$root/venv/Scripts/portable-geo-spike.exe"; else cli="$root/venv/bin/portable-geo-spike"; fi
+          python --version > "$root/python-version.txt" 2>&1
+          "$cli" --version > "$root/version.txt" 2>&1
+          "$cli" doctor --json > "$root/doctor.json" 2>&1
+          "$cli" calculate --seed 42 --samples 100000 > "$root/calculate.txt" 2>&1
+          "$cli" map --seed 42 --output-dir "$root/map" > "$root/map.txt" 2>&1
+          python - "$root/map" > "$root/map-sha256sums.json" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          print(json.dumps({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(Path(sys.argv[1]).iterdir()) if p.is_file()}, indent=2, sort_keys=True))
+          PY
+      - name: Retain native TestPyPI installation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: testpypi-smoke-${{ matrix.target }}-${{ github.sha }}
+          path: tmp/testpypi/${{ matrix.target }}/
+          if-no-files-found: warn
