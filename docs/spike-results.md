@@ -174,4 +174,14 @@ Preflight run [49177439097](https://github.com/turboBasic/spike-app-distribution
 
 ## TestPyPI v0.3.3 rehearsal
 
-Preparation is underway. Before edits, both registry version endpoints returned 404 for `0.3.3`, no local or remote `v0.3.3` tag existed, and both publisher variables read false. The source change is limited to synchronized version metadata, CLI expectations, README pins, and the release test fixture. Branch CI must pass all five native build legs before enabling TestPyPI or creating the annotated tag. No production publishing is authorized.
+Both package version endpoints returned 404 and no local or remote `v0.3.3` tag existed at preflight. Branch preflight [run 49180750209](https://github.com/turboBasic/spike-app-distribution/actions/runs/49180750209) passed all five native builds on reviewed commit `99490e88275a6295f082979294ed3ab10eeffe18bd86c7b6d2187b6f014e01b6`. Annotated tag `v0.3.3` points to that same commit. Tagged [release run 49181407458](https://github.com/turboBasic/spike-app-distribution/actions/runs/49181407458) passed version validation, all five native builds, aggregation, the TestPyPI publisher, and all three native install smoke jobs. Only the `testpypi` environment was approved; the GitHub Release and production PyPI publisher were skipped.
+
+The aggregate manifest, runner wheel hashes, and TestPyPI JSON API agree:
+
+| Target | TestPyPI wheel | SHA-256 |
+|---|---|---|
+| macOS ARM64 | `portable_geo_spike-0.3.3-py3-none-macosx_13_0_arm64.whl` | `eb1825e8f9e787043407c1997e18e61da11106b981c4b93278694ac5d9b156e6` |
+| Linux AMD64 | `portable_geo_spike-0.3.3-py3-none-manylinux_2_28_x86_64.whl` | `f91ff3aa27a45fcf565590aa964c522ba3a1286250040403bada1ec80396e910` |
+| Windows AMD64 | `portable_geo_spike-0.3.3-py3-none-win_amd64.whl` | `22916b66bf87c813ae0cbc8709e8694ddaac0627edba7a1f42d916a4fa0dd972` |
+
+Each smoke job downloaded its exact manifest wheel, verified its digest, installed locked runtime dependencies offline, ran installed CLI checks including version/doctor/calculate/map, and succeeded. Retained artifacts are `testpypi-smoke-darwin-arm64-99490e88275a6295f082979294ed3ab10eeffe18bd86c7b6d2187b6f014e01b6`, `testpypi-smoke-linux-amd64-99490e88275a6295f082979294ed3ab10eeffe18bd86c7b6d2187b6f014e01b6`, and `testpypi-smoke-windows-amd64-99490e88275a6295f082979294ed3ab10eeffe18bd86c7b6d2187b6f014e01b6`; each includes CLI and generated map evidence. After completion, both `ENABLE_TESTPYPI_PUBLISH` and `ENABLE_PYPI_PUBLISH` were read back `false`. No production publishing or dispatch occurred.
