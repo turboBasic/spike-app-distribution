@@ -116,7 +116,7 @@ Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgr
 
 ## Run offline under WSL2
 
-Use Ubuntu on WSL2 with an AMD64 Windows host. Download all assets from the same release inside WSL, then check, extract and run from a path containing spaces:
+Use Ubuntu on WSL2 with an AMD64 Windows host. Download all assets from the same release inside WSL, then check, extract and run from a path containing spaces. Independent smoke runs passed for v0.1.0 and v0.2.0; the latter's host, artifact, retained evidence and scope are recorded in [spike results](docs/spike-results.md#wsl2-v020-linux-archive-smoke).
 
 ```sh
 sha256sum --check SHA256SUMS
@@ -147,4 +147,4 @@ Keep the launcher and its `runtime` directory together. `doctor --json` should r
 
 ## Validation status
 
-Real-release mise installation, correct asset selection, intact runtime, public launcher, map generation and pin/upgrade from v0.1.0 to v0.2.0: **PASS** on Ubuntu 24.04, macOS 15 and Windows Server 2025. Independent WSL2 Ubuntu AMD64 smoke using the v0.1.0 Linux artifact (checksum, doctor, calculate, map, output inspection and one relocation): **PASS**. WSL2 validation of v0.2.0 remains **NOT RUN**. See `docs/spike-results.md` for run links and evidence limits.
+Real-release mise installation, correct asset selection, intact runtime, public launcher, map generation and pin/upgrade from v0.1.0 to v0.2.0: **PASS** on Ubuntu 24.04, macOS 15 and Windows Server 2025. Independent WSL2 Ubuntu AMD64 smoke using the v0.1.0 and v0.2.0 Linux artifacts: **PASS**. v0.2.0 evidence covers offline checksum and CLI/map operations, output inspection, and two sequential relocations through paths with spaces; it does not cover every acceptance check. See [spike results](docs/spike-results.md) for run links and evidence limits.
