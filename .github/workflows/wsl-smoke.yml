@@ -76,11 +76,11 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile $rootfs
           Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/releases/noble/current/SHA256SUMS' -OutFile $sums
           $sumLines = @(Get-Content $sums | Where-Object { $_ -match 'ubuntu-noble-wsl-amd64-wsl\.rootfs\.tar\.gz$' })
-          if ($sumLines.Count -ne 1 -or ($sumLines[0] -split '\s+')[0] -ne $expected) {
+          if ($sumLines.Count -ne 1 -or ($sumLines[0] -split '\s+')[0] -cne $expected) {
             throw 'Canonical SHA256SUMS no longer matches the pinned Ubuntu Noble WSL rootfs digest'
           }
           $actual = (Get-FileHash $rootfs -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "Ubuntu rootfs SHA-256 mismatch: $actual != $expected" }
+          if ($actual -cne $expected) { throw "Ubuntu rootfs SHA-256 mismatch: $actual != $expected" }
 
           $distro = 'portable-geo-phase7'
           $install = Join-Path $env:RUNNER_TEMP 'portable-geo-phase7-wsl'
@@ -94,7 +94,7 @@ jobs:
           $identity = (& wsl.exe --distribution $distro --user root --exec bash -lc 'source /etc/os-release; printf "%s|%s|%s" "$ID" "$(uname -m)" "$(uname -r)"' 2>&1 | Out-String).Trim()
           "guest_identity=$identity" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
           $parts = $identity.Split('|')
-          if ($parts.Count -ne 3 -or $parts[0] -ne 'ubuntu' -or $parts[1] -ne 'x86_64' -or $parts[2] -notmatch 'microsoft-standard-WSL2') {
+          if ($parts.Count -ne 3 -or $parts[0] -cne 'ubuntu' -or $parts[1] -cne 'x86_64' -or $parts[2] -notcmatch 'microsoft-standard-WSL2') {
             throw "Imported guest is not Ubuntu x86_64 on WSL2: $identity"
           }
 
@@ -109,10 +109,10 @@ jobs:
           if ($archives.Count -ne 1) { throw "Expected exactly one Linux archive, found $($archives.Count)" }
           $archive = $archives[0]
           $evidence = Get-Content $evidencePath -Raw | ConvertFrom-Json
-          $record = $evidence.artifacts | Where-Object { $_.name -eq $archive.Name }
+          $record = $evidence.artifacts | Where-Object { $_.name -ceq $archive.Name }
           if (-not $record) { throw "Archive is absent from CI evidence: $($archive.Name)" }
           $actual = (Get-FileHash $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $record.sha256) { throw "Linux archive digest mismatch: $actual != $($record.sha256)" }
+          if ($actual -cne $record.sha256) { throw "Linux archive digest mismatch: $actual != $($record.sha256)" }
           "linux_archive=$($archive.Name)" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
           "linux_archive_sha256=$actual" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
 
