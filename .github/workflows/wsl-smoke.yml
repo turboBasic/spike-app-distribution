@@ -264,9 +264,9 @@ jobs:
           $scriptLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $scriptPath).Trim()
           $archiveLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $archive.FullName).Trim()
           $wheelLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $wheel.FullName).Trim()
-          $smokeOutput = & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $scriptLinux $archiveLinux $wheelLinux $actual $wheelActual 2>&1
+          $smokeLog = '/tmp/wsl-smoke.log'
+          & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash -lc "bash '$scriptLinux' '$archiveLinux' '$wheelLinux' '$actual' '$wheelActual' > '$smokeLog' 2>&1; result=\$?; cat '$smokeLog'; exit \$result"
           $smokeExit = $LASTEXITCODE
-          $smokeOutput | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
           if ($smokeExit -ne 0) { throw "WSL offline smoke failed with exit code $smokeExit" }
           'result=PASS: archive smoke, fresh offline wheel install, read-only install, Unicode path, semantic comparison, expanded sizes, and two relocations; startup timing not run' >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
           'WSL smoke PASS: archive, fresh wheel install, read-only install, Unicode path, semantic comparison, expanded sizes and two relocations; startup timing not run.' >> $env:GITHUB_STEP_SUMMARY
