@@ -30,8 +30,17 @@ jobs:
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
           $run = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:SOURCE_RUN_ID"
           $workflowPath = ($run.path -split '@', 2)[0]
-          if ($workflowPath -ne '.github/workflows/release.yml' -or $run.head_branch -ne 'spike/portable-python-phase-1' -or $run.head_sha -ne $env:SOURCE_SHA -or $run.event -ne 'workflow_dispatch' -or $run.conclusion -ne 'success') {
-            throw "Source run must be a successful release.yml workflow_dispatch on spike/portable-python-phase-1 at the supplied SHA; got path=$($run.path), branch=$($run.head_branch), event=$($run.event), conclusion=$($run.conclusion), SHA=$($run.head_sha)"
+          if ($run.id -ne [long]$env:SOURCE_RUN_ID -or $workflowPath -ne '.github/workflows/release.yml' -or $run.head_branch -notin @('spike/portable-python-phase-1', 'v0.1.0', 'v0.2.0') -or $run.head_sha -ne $env:SOURCE_SHA -or $run.event -notin @('workflow_dispatch', 'push') -or $run.conclusion -ne 'success' -or ($run.event -eq 'push' -and $run.head_branch -notin @('v0.1.0', 'v0.2.0')) -or ($run.event -eq 'workflow_dispatch' -and $run.head_branch -ne 'spike/portable-python-phase-1')) {
+            throw "Source run must be a successful release.yml run for the accepted phase-1 branch or v0.1.0/v0.2.0 tag at the supplied SHA; got path=$($run.path), branch=$($run.head_branch), event=$($run.event), conclusion=$($run.conclusion), SHA=$($run.head_sha)"
+          }
+          $jobs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:SOURCE_RUN_ID/jobs?per_page=100"
+          $linuxJobs = @($jobs.jobs | Where-Object { $_.name -eq 'native-builds / linux-amd64' })
+          if ($linuxJobs.Count -ne 1 -or $linuxJobs[0].status -ne 'completed' -or $linuxJobs[0].conclusion -ne 'success') { throw 'Source run must have one successful native-builds / linux-amd64 job' }
+          $artifacts = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:SOURCE_RUN_ID/artifacts?per_page=100"
+          $requiredArtifacts = @("portable-python-linux-amd64-ubuntu-24.04-$env:SOURCE_SHA", "portable-python-linux-amd64-ubuntu-24.04-evidence-$env:SOURCE_SHA")
+          foreach ($name in $requiredArtifacts) {
+            $matches = @($artifacts.artifacts | Where-Object { $_.name -eq $name -and -not $_.expired })
+            if ($matches.Count -ne 1) { throw "Source run must contain exactly one unexpired $name artifact" }
           }
           $report = Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt'
           @("source_run_id=$($run.id)", "source_sha=$($run.head_sha)", "runner_image=$env:ImageOS", "runner_image_version=$env:ImageVersion", "windows=$([Environment]::OSVersion.VersionString)", "host_architecture=$env:PROCESSOR_ARCHITECTURE") | Set-Content -Path $report -Encoding utf8
@@ -129,14 +138,18 @@ jobs:
           rm -rf "$HOME/portable geo test"
           relocated="$HOME/relocated geo test/bin/portable-geo-spike"
           env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$relocated" doctor --json
+          mv "$HOME/relocated geo test" "$HOME/second relocated geo test"
+          rm -rf "$HOME/relocated geo test"
+          relocated="$HOME/second relocated geo test/bin/portable-geo-spike"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$relocated" doctor --json
           stat -c '%n %s bytes' "$HOME/portable geo outputs/map/"*
           '@ | Set-Content -Path $scriptPath -Encoding utf8NoBOM; (Get-Content -Raw $scriptPath).Replace("`r`n", "`n") | Set-Content -Path $scriptPath -Encoding utf8NoBOM -NoNewline
           $scriptLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $scriptPath).Trim()
           $archiveLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $archive.FullName).Trim()
           & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $scriptLinux $archiveLinux $actual 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
           if ($LASTEXITCODE -ne 0) { throw "WSL offline smoke failed with exit code $LASTEXITCODE" }
-          'result=PASS: checksum, extract, version, doctor, calculate, map, output inspection and relocation' >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
-          'WSL smoke PASS: checksum, extract, launcher, doctor, calculate, map, outputs and relocation.' >> $env:GITHUB_STEP_SUMMARY
+          'result=PASS: checksum, extract, version, doctor, calculate, map, output inspection and two relocations' >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
+          'WSL smoke PASS: checksum, extract, launcher, doctor, calculate, map, outputs and two relocations.' >> $env:GITHUB_STEP_SUMMARY
 
       - name: Remove ephemeral Ubuntu distro
         if: always()
