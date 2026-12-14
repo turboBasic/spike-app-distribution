@@ -118,7 +118,7 @@ jobs:
           $evidencePath = Join-Path $env:RUNNER_TEMP 'linux-evidence/ci-evidence.json'
           $archives = @(Get-ChildItem $artifactDir -Filter '*.tar.gz' -File)
           if ($archives.Count -ne 1) { throw "Expected exactly one Linux archive, found $($archives.Count)" }
-          $wheels = @(Get-ChildItem $artifactDir -Filter '*.whl' -File)
+          $wheels = @(Get-ChildItem $artifactDir -Filter '*manylinux_2_28_x86_64.whl' -File -Recurse)
           if ($wheels.Count -ne 1) { throw "Expected exactly one Linux wheel, found $($wheels.Count)" }
           $archive = $archives[0]
           $wheel = $wheels[0]
@@ -162,10 +162,10 @@ jobs:
           uv=$(find "$HOME/tools" -type f -name uv -print -quit)
           test -n "$uv"
           test "$("$uv" --version)" = 'uv 0.13.14 (x86_64-unknown-linux-gnu)'
-          printf 'export PATH=%q:$PATH\n' "$(dirname "$uv")" > "$HOME/env.sh"
+          printf 'export PATH=%q:%q:$PATH\n' "$(dirname "$uv")" "$(dirname "$python")" > "$HOME/env.sh"
           printf 'export WSL_PYTHON=%q\nexport WSL_UV=%q\n' "$python" "$uv" >> "$HOME/env.sh"
           . "$HOME/env.sh"
-          uv export --project "$source_root" --locked --no-dev --no-emit-project --format requirements-txt > "$HOME/requirements.txt"
+          uv export --project "$source_root" --locked --no-dev --no-emit-project --format requirements.txt > "$HOME/requirements.txt"
           python -m pip download --only-binary=:all: --require-hashes --index-url https://pypi.org/simple --dest "$HOME/wheelhouse" --requirement "$HOME/requirements.txt"
           uv venv --python "$python" "$HOME/wheel install/.venv"
           '@ | Set-Content -Path $setupPath -Encoding utf8NoBOM
@@ -174,9 +174,11 @@ jobs:
           $sourceLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $sourcePath).Trim()
           $setupLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $setupPath).Trim()
           $targetConfig = Get-Content (Join-Path $sourcePath 'scripts/targets.toml') -Raw
-          $pbsUrl = [regex]::Match($targetConfig, '(?m)^pbs_url\s*=\s*"([^"]+)"', 'IgnoreCase').Groups[1].Value
-          $pbsSha = [regex]::Match($targetConfig, '(?m)^pbs_sha256\s*=\s*"([0-9a-f]{64})"', 'IgnoreCase').Groups[1].Value
-          if (-not $pbsUrl -or -not $pbsSha -or $targetConfig -notmatch '(?s)\[targets\.linux-amd64\].*?pbs_url') { throw 'Linux PBS URL or digest missing from exact source targets.toml' }
+          $linuxSection = [regex]::Match($targetConfig, '(?ms)^\[targets\.linux-amd64\]\s*(.*?)(?=^\[|\z)')
+          if (-not $linuxSection.Success) { throw 'Exact source targets.toml has no [targets.linux-amd64] section' }
+          $pbsUrl = [regex]::Match($linuxSection.Groups[1].Value, '(?m)^pbs_url\s*=\s*"([^"]+)"').Groups[1].Value
+          $pbsSha = [regex]::Match($linuxSection.Groups[1].Value, '(?m)^pbs_sha256\s*=\s*"([0-9a-f]{64})"').Groups[1].Value
+          if (-not $pbsUrl -or -not $pbsSha -or $pbsUrl -notmatch 'x86_64-unknown-linux-gnu') { throw 'Linux PBS URL or digest missing or wrong target in exact source targets.toml' }
           & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $setupLinux $sourceLinux $env:SOURCE_SHA $pbsUrl $pbsSha 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
           if ($LASTEXITCODE -ne 0) { throw "Pinned source runtime setup failed with exit code $LASTEXITCODE" }
           "dependency_lock_sha256=$((Get-FileHash (Join-Path $sourcePath 'uv.lock') -Algorithm SHA256).Hash.ToLowerInvariant())" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
@@ -193,11 +195,13 @@ jobs:
           actual=$(sha256sum "$archive" | cut -d' ' -f1)
           test "$actual" = "$expected"
           test "$(sha256sum "$wheel" | cut -d' ' -f1)" = "$wheel_expected"
+          archive_names=$(tar -tzf "$archive")
+          printf '%s\n' "$archive_names" | awk 'BEGIN{ok=1} /^\// || /(^|\/)\.\.($|\/)/ {ok=0} END{exit !ok}'
           archive_listing=$(tar -tvzf "$archive")
           printf '%s\n' "$archive_listing" | awk 'BEGIN{ok=1} substr($0,1,1)!="-" && substr($0,1,1)!="d" {ok=0} END{exit !ok}'
           archive_expanded_bytes=$(tar -tzf "$archive" | while IFS= read -r member; do tar -xOzf "$archive" "$member" 2>/dev/null | wc -c; done | awk '{sum += $1} END {print sum+0}')
           printf 'archive_expanded_file_bytes=%s\n' "$archive_expanded_bytes"
-          mkdir -p "$HOME/portable geo 測試" "$HOME/portable geo outputs" "$HOME/portable geo cache" "$HOME/wheel install" "$HOME/read-only install" "$HOME/fresh wheel cache"
+          mkdir -p "$HOME/portable geo 測試" "$HOME/portable geo outputs" "$HOME/portable geo cache" "$HOME/wheel install 東京" "$HOME/read-only install" "$HOME/fresh wheel cache"
           tar -xzf "$archive" -C "$HOME/portable geo 測試"
           root=$(basename "$archive" .tar.gz)
           app="$HOME/portable geo 測試/$root/bin/portable-geo-spike"
@@ -209,14 +213,14 @@ jobs:
           test -s "$HOME/portable geo outputs/archive-map/elevation-map.png"
           test -s "$HOME/portable geo outputs/archive-map/metadata.json"
 
-          wheel_dir="$HOME/wheel install"
+          wheel_dir="$HOME/wheel install 東京"
           uv pip install --offline --no-index --find-links "$HOME/wheelhouse" --python "$wheel_dir/.venv/bin/python" --requirement "$HOME/requirements.txt"
           uv pip install --offline --no-index --find-links "$HOME/wheelhouse" --python "$wheel_dir/.venv/bin/python" --no-deps "$wheel"
           "$wheel_dir/.venv/bin/portable-geo-spike" --version
           "$wheel_dir/.venv/bin/portable-geo-spike" doctor --json
           "$wheel_dir/.venv/bin/portable-geo-spike" calculate --seed 42 --samples 100000
           "$wheel_dir/.venv/bin/portable-geo-spike" map --seed 42 --output-dir "$HOME/portable geo outputs/wheel-map"
-          python - "$HOME/portable geo outputs/archive-map" "$HOME/portable geo outputs/wheel-map" <<'PY'
+          "$WSL_PYTHON" - "$HOME/portable geo outputs/archive-map" "$HOME/portable geo outputs/wheel-map" <<'PY'
           import json, pathlib, sys
           import numpy as np
           import rasterio
@@ -248,7 +252,7 @@ jobs:
           env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$relocated" doctor --json
           stat -c '%n %s bytes' "$HOME/portable geo outputs/archive-map/"*
           printf 'archive_expanded_regular_file_bytes=%s\n' "$archive_expanded_bytes"
-          printf 'wheel_expanded_file_bytes=%s\n' "$(python -c 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(sum(i.file_size for i in z.infolist()))' "$wheel")"
+          printf 'wheel_expanded_file_bytes=%s\n' "$("$WSL_PYTHON" -c 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(sum(i.file_size for i in z.infolist()))' "$wheel")"
           '@ | Set-Content -Path $scriptPath -Encoding utf8NoBOM
           (Get-Content -Raw $scriptPath).Replace("`r`n", "`n") | Set-Content -Path $scriptPath -Encoding utf8NoBOM -NoNewline
           $scriptLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $scriptPath).Trim()
