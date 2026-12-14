@@ -1,0 +1,5 @@
+prefix_rule(
+    pattern = ["hc", "send"],
+    decision = "allow",
+    justification = "Allow this project's Herdr agents to send task results to the parent terminal named in the task.",
+)
