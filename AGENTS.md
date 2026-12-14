@@ -8,6 +8,8 @@ For delegated implementation or review, coordination with an existing child agen
 
 Project role definitions live in `.codex/agents/*.toml` (Codex) and `.claude/agents/*.md` (Claude Code YAML frontmatter). These define custom subagents; they do not automatically change a primary Codex terminal. When assigning work to the long-running Herdr terminals, clear context at a new-task boundary as described below, then name the applicable role file in the first task prompt and require the terminal to read it and apply the matching role below.
 
+Start or restart the long-running Herdr terminals with `hc run --bg --keep --outlive-parent` so they survive parent-session shutdowns. The orchestrator must verify each launch with `hc get`: confirm the real checkout, CLI arguments for the requested role, and `die_with_parent=false`. A child whose sandbox blocks Herdr state inspection should report that limitation; the orchestrator owns launch verification.
+
 ### Implementer
 
 - Start by confirming `HC_TERMINAL_ID` when in Herdr and checking the actual working directory, branch, and Git status. Read the applicable task or plan and project instructions before editing. If the checkout is wrong, report it and switch only to the parent's specified checkout.
