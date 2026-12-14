@@ -188,7 +188,6 @@ jobs:
           set -euo pipefail
           evidence=$5
           exec > >(tee -a "$evidence") 2>&1
-          set -x
           . "$HOME/env.sh"
           archive=$1
           wheel=$2
@@ -237,7 +236,7 @@ jobs:
           "$wheel_dir/.venv/bin/portable-geo-spike" doctor --json
           "$wheel_dir/.venv/bin/portable-geo-spike" calculate --seed 42 --samples 100000
           "$wheel_dir/.venv/bin/portable-geo-spike" map --seed 42 --output-dir "$HOME/portable geo outputs/wheel-map"
-          "$WSL_PYTHON" - "$HOME/portable geo outputs/archive-map" "$HOME/portable geo outputs/wheel-map" <<'PY'
+          "$wheel_dir/.venv/bin/python" - "$HOME/portable geo outputs/archive-map" "$HOME/portable geo outputs/wheel-map" <<'PY'
           import json, pathlib, sys
           import numpy as np
           import rasterio
