@@ -131,7 +131,7 @@ The release workflow tested `macos-15` (captured host macOS 15.8.3, ARM64) and `
 
 All five v0.2.0 matrix jobs used CPython/PBS 3.13.18, uv 0.13.14, Rust/Cargo 1.100.1, mise 2026.12.7 and the locked runtime dependencies: matplotlib 3.11.2, NumPy 2.5.5, Pydantic 2.14.4, pyproj 3.8.0, rasterio 1.5.2, Shapely 2.2.0, GDAL 3.12.2, PROJ 9.8.1 and GEOS 3.14.1. Local Darwin evidence recorded macOS 27.2.1 and mise 2026.12.6 for earlier checks. The real-release mise smoke recorded macOS 15.8.3, Ubuntu 24.04 runner image and Windows Server 2025 build 26100; each verified version 0.1.0 then 0.2.0 and doctor/calculate/map outputs.
 
-These are observed runner and host baselines, not a broader compatibility guarantee. The macOS wheel tag declares macOS 13.0 ARM64, but macOS 13 was not tested. Linux wheel metadata declares manylinux 2.28 x86_64, but the lowest observed Linux/glibc host was Ubuntu 24.04/glibc 2.39; glibc 2.28 itself was not tested. Windows Server 2022 and 2025 are observed test systems; older Windows versions were not tested. WSL evidence covers only the v0.1.0 Linux artifact on the recorded WSL2 host.
+These are observed runner and host baselines, not a broader compatibility guarantee. The macOS wheel tag declares macOS 13.0 ARM64, but macOS 13 was not tested. Linux wheel metadata declares manylinux 2.28 x86_64, but the lowest observed Linux/glibc host was Ubuntu 24.04/glibc 2.39; glibc 2.28 itself was not tested. Windows Server 2022 and 2025 are observed test systems; older Windows versions were not tested. WSL evidence covers the v0.1.0 and v0.2.0 standalone Linux artifacts on the observed Windows Server 2025/Ubuntu Noble host.
 
 ### Timings and prior failures
 
