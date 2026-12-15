@@ -30,11 +30,23 @@ jobs:
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
           $run = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:SOURCE_RUN_ID"
           $workflowPath = ($run.path -split '@', 2)[0]
-          if ($workflowPath -ne '.github/workflows/release.yml' -or $run.head_branch -ne 'spike/portable-python-phase-1' -or $run.head_sha -ne $env:SOURCE_SHA -or $run.event -ne 'workflow_dispatch' -or $run.conclusion -ne 'success') {
-            throw "Source run must be a successful release.yml workflow_dispatch on spike/portable-python-phase-1 at the supplied SHA; got path=$($run.path), branch=$($run.head_branch), event=$($run.event), conclusion=$($run.conclusion), SHA=$($run.head_sha)"
+          if ($run.id -ne [long]$env:SOURCE_RUN_ID -or $workflowPath -cne '.github/workflows/release.yml' -or $run.head_branch -cnotin @('spike/portable-python-phase-1', 'v0.1.0', 'v0.2.0') -or $run.head_sha -cne $env:SOURCE_SHA -or $run.event -cnotin @('workflow_dispatch', 'push') -or $run.conclusion -cne 'success' -or ($run.event -ceq 'push' -and $run.head_branch -cnotin @('v0.1.0', 'v0.2.0')) -or ($run.event -ceq 'workflow_dispatch' -and $run.head_branch -cne 'spike/portable-python-phase-1')) {
+            throw "Source run must be a successful release.yml run for the accepted phase-1 branch or v0.1.0/v0.2.0 tag at the supplied SHA; got path=$($run.path), branch=$($run.head_branch), event=$($run.event), conclusion=$($run.conclusion), SHA=$($run.head_sha)"
+          }
+          $jobs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:SOURCE_RUN_ID/jobs?per_page=100"
+          $linuxJobs = @($jobs.jobs | Where-Object { $_.name -ceq 'native-builds / linux-amd64' })
+          if ($linuxJobs.Count -ne 1 -or $linuxJobs[0].status -cne 'completed' -or $linuxJobs[0].conclusion -cne 'success') { throw 'Source run must have one successful native-builds / linux-amd64 job' }
+          $artifacts = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:SOURCE_RUN_ID/artifacts?per_page=100"
+          $requiredArtifacts = @("portable-python-linux-amd64-ubuntu-24.04-$env:SOURCE_SHA", "portable-python-linux-amd64-ubuntu-24.04-evidence-$env:SOURCE_SHA")
+          $artifactInventory = @{}
+          foreach ($name in $requiredArtifacts) {
+            $matches = @($artifacts.artifacts | Where-Object { $_.name -ceq $name -and -not $_.expired })
+            if ($matches.Count -ne 1) { throw "Source run must contain exactly one unexpired $name artifact" }
+            $artifactInventory[$name] = "id=$($matches[0].id);size=$($matches[0].size_in_bytes);digest=$($matches[0].digest)"
           }
           $report = Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt'
-          @("source_run_id=$($run.id)", "source_sha=$($run.head_sha)", "runner_image=$env:ImageOS", "runner_image_version=$env:ImageVersion", "windows=$([Environment]::OSVersion.VersionString)", "host_architecture=$env:PROCESSOR_ARCHITECTURE") | Set-Content -Path $report -Encoding utf8
+          @("source_run_id=$($run.id)", "source_sha=$($run.head_sha)", "source_branch=$($run.head_branch)", "source_event=$($run.event)", "source_linux_job=$($linuxJobs[0].name):$($linuxJobs[0].conclusion)", "runner_image=$env:ImageOS", "runner_image_version=$env:ImageVersion", "windows=$([Environment]::OSVersion.VersionString)", "host_architecture=$env:PROCESSOR_ARCHITECTURE") | Set-Content -Path $report -Encoding utf8
+          foreach ($name in $requiredArtifacts) { "$name=$($artifactInventory[$name])" >> $report }
           if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { throw 'wsl.exe is missing from the windows-2025 runner' }
           & wsl.exe --version 2>&1 | Tee-Object -FilePath $report -Append
           if ($LASTEXITCODE -ne 0) { throw "wsl --version failed with exit code $LASTEXITCODE" }
@@ -57,6 +69,13 @@ jobs:
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check out exact source revision for wheel inputs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+
       - name: Install pinned Ubuntu rootfs as ephemeral WSL2
         shell: pwsh
         run: |
@@ -66,12 +85,12 @@ jobs:
           $sums = Join-Path $env:RUNNER_TEMP 'ubuntu-SHA256SUMS'
           Invoke-WebRequest -Uri $url -OutFile $rootfs
           Invoke-WebRequest -Uri 'https://cloud-images.ubuntu.com/wsl/releases/noble/current/SHA256SUMS' -OutFile $sums
-          $sumLines = @(Get-Content $sums | Where-Object { $_ -match 'ubuntu-noble-wsl-amd64-wsl\.rootfs\.tar\.gz$' })
-          if ($sumLines.Count -ne 1 -or ($sumLines[0] -split '\s+')[0] -ne $expected) {
+          $sumLines = @(Get-Content $sums | Where-Object { $_ -cmatch 'ubuntu-noble-wsl-amd64-wsl\.rootfs\.tar\.gz$' })
+          if ($sumLines.Count -ne 1 -or ($sumLines[0] -split '\s+')[0] -cne $expected) {
             throw 'Canonical SHA256SUMS no longer matches the pinned Ubuntu Noble WSL rootfs digest'
           }
           $actual = (Get-FileHash $rootfs -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "Ubuntu rootfs SHA-256 mismatch: $actual != $expected" }
+          if ($actual -cne $expected) { throw "Ubuntu rootfs SHA-256 mismatch: $actual != $expected" }
 
           $distro = 'portable-geo-phase7'
           $install = Join-Path $env:RUNNER_TEMP 'portable-geo-phase7-wsl'
@@ -85,7 +104,7 @@ jobs:
           $identity = (& wsl.exe --distribution $distro --user root --exec bash -lc 'source /etc/os-release; printf "%s|%s|%s" "$ID" "$(uname -m)" "$(uname -r)"' 2>&1 | Out-String).Trim()
           "guest_identity=$identity" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
           $parts = $identity.Split('|')
-          if ($parts.Count -ne 3 -or $parts[0] -ne 'ubuntu' -or $parts[1] -ne 'x86_64' -or $parts[2] -notmatch 'microsoft-standard-WSL2') {
+          if ($parts.Count -ne 3 -or $parts[0] -cne 'ubuntu' -or $parts[1] -cne 'x86_64' -or $parts[2] -cnotmatch 'microsoft-standard-WSL2') {
             throw "Imported guest is not Ubuntu x86_64 on WSL2: $identity"
           }
 
@@ -93,50 +112,182 @@ jobs:
         shell: pwsh
         env:
           WSL_DISTRO: portable-geo-phase7
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           $artifactDir = Join-Path $env:RUNNER_TEMP 'linux-artifact'
           $evidencePath = Join-Path $env:RUNNER_TEMP 'linux-evidence/ci-evidence.json'
           $archives = @(Get-ChildItem $artifactDir -Filter '*.tar.gz' -File)
           if ($archives.Count -ne 1) { throw "Expected exactly one Linux archive, found $($archives.Count)" }
+          $wheels = @(Get-ChildItem $artifactDir -Filter '*manylinux_2_28_x86_64.whl' -File -Recurse)
+          if ($wheels.Count -ne 1) { throw "Expected exactly one Linux wheel, found $($wheels.Count)" }
           $archive = $archives[0]
+          $wheel = $wheels[0]
           $evidence = Get-Content $evidencePath -Raw | ConvertFrom-Json
-          $record = $evidence.artifacts | Where-Object { $_.name -eq $archive.Name }
+          $record = $evidence.artifacts | Where-Object { $_.name -ceq $archive.Name }
           if (-not $record) { throw "Archive is absent from CI evidence: $($archive.Name)" }
           $actual = (Get-FileHash $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $record.sha256) { throw "Linux archive digest mismatch: $actual != $($record.sha256)" }
+          if ($actual -cne $record.sha256) { throw "Linux archive digest mismatch: $actual != $($record.sha256)" }
+          $wheelRecord = @($evidence.artifacts | Where-Object { $_.name -ceq $wheel.Name })
+          if ($wheelRecord.Count -ne 1) { throw "Expected one CI evidence record for wheel $($wheel.Name)" }
+          $wheelActual = (Get-FileHash $wheel.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($wheelActual -cne $wheelRecord[0].sha256) { throw "Linux wheel digest mismatch: $wheelActual != $($wheelRecord[0].sha256)" }
           "linux_archive=$($archive.Name)" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
           "linux_archive_sha256=$actual" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
+          "linux_archive_bytes=$($archive.Length)" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
+          "linux_wheel=$($wheel.Name)" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
+          "linux_wheel_sha256=$wheelActual" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
+          "linux_wheel_bytes=$($wheel.Length)" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
+
+          $setupPath = Join-Path $env:RUNNER_TEMP 'wsl-setup.sh'
+          @'
+          set -euo pipefail
+          source_root=$1
+          source_sha=$2
+          pbs_url=$3
+          pbs_sha=$4
+          uv_sha=7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
+          test "$(git -C "$source_root" rev-parse HEAD)" = "$source_sha"
+          mkdir -p "$HOME/tools" "$HOME/wheelhouse" "$HOME/python runtime"
+          curl --fail --location "$pbs_url" -o "$HOME/python-install.tar.gz"
+          echo "$pbs_sha  $HOME/python-install.tar.gz" | sha256sum --check --status
+          tar -tzf "$HOME/python-install.tar.gz" | awk 'BEGIN{ok=1} /^\// || /(^|\/)\.\.($|\/)/ {ok=0} END{exit !ok}'
+          tar -xzf "$HOME/python-install.tar.gz" -C "$HOME/python runtime"
+          python=$(find "$HOME/python runtime" -type f -name python3.13 -print -quit)
+          test -n "$python"
+          test "$("$python" -I -c 'import platform; print(platform.python_version())')" = 3.13.18
+          curl --fail --location "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$HOME/uv.tar.gz"
+          echo "$uv_sha  $HOME/uv.tar.gz" | sha256sum --check --status
+          tar -tzf "$HOME/uv.tar.gz" | awk 'BEGIN{ok=1} /^\// || /(^|\/)\.\.($|\/)/ {ok=0} END{exit !ok}'
+          tar -xzf "$HOME/uv.tar.gz" -C "$HOME/tools"
+          uv=$(find "$HOME/tools" -type f -name uv -print -quit)
+          test -n "$uv"
+          test "$("$uv" --version)" = 'uv 0.13.14 (x86_64-unknown-linux-gnu)'
+          printf 'export PATH=%q:%q:$PATH\n' "$(dirname "$uv")" "$(dirname "$python")" > "$HOME/env.sh"
+          printf 'export WSL_PYTHON=%q\nexport WSL_UV=%q\n' "$python" "$uv" >> "$HOME/env.sh"
+          . "$HOME/env.sh"
+          export UV_PROJECT_ENVIRONMENT="$HOME/wheel install 東京/.venv"
+          uv sync --project "$source_root" --locked --no-install-project --no-build --python "$python"
+          '@ | Set-Content -Path $setupPath -Encoding utf8NoBOM
+          (Get-Content -Raw $setupPath).Replace("`r`n", "`n") | Set-Content -Path $setupPath -Encoding utf8NoBOM -NoNewline
+          $sourcePath = (Resolve-Path source).Path
+          $sourceLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $sourcePath).Trim()
+          $setupLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $setupPath).Trim()
+          $targetConfig = Get-Content (Join-Path $sourcePath 'scripts/targets.toml') -Raw
+          $linuxSection = [regex]::Match($targetConfig, '(?ms)^\[targets\.linux-amd64\]\s*(.*?)(?=^\[|\z)')
+          if (-not $linuxSection.Success) { throw 'Exact source targets.toml has no [targets.linux-amd64] section' }
+          $pbsUrl = [regex]::Match($linuxSection.Groups[1].Value, '(?m)^pbs_url\s*=\s*"([^"]+)"').Groups[1].Value
+          $pbsSha = [regex]::Match($linuxSection.Groups[1].Value, '(?m)^pbs_sha256\s*=\s*"([0-9a-f]{64})"').Groups[1].Value
+          if (-not $pbsUrl -or -not $pbsSha -or $pbsUrl -notmatch 'x86_64-unknown-linux-gnu') { throw 'Linux PBS URL or digest missing or wrong target in exact source targets.toml' }
+          & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $setupLinux $sourceLinux $env:SOURCE_SHA $pbsUrl $pbsSha 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
+          if ($LASTEXITCODE -ne 0) { throw "Pinned source runtime setup failed with exit code $LASTEXITCODE" }
+          "dependency_lock_sha256=$((Get-FileHash (Join-Path $sourcePath 'uv.lock') -Algorithm SHA256).Hash.ToLowerInvariant())" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
+          "source_project_sha=$env:SOURCE_SHA" >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
 
           $scriptPath = Join-Path $env:RUNNER_TEMP 'wsl-offline-smoke.sh'
           @'
           set -euo pipefail
+          evidence=$5
+          exec > >(tee -a "$evidence") 2>&1
+          . "$HOME/env.sh"
           archive=$1
-          expected=$2
+          wheel=$2
+          expected=$3
+          wheel_expected=$4
           actual=$(sha256sum "$archive" | cut -d' ' -f1)
           test "$actual" = "$expected"
-          mkdir -p "$HOME/portable geo test" "$HOME/portable geo outputs" "$HOME/portable geo cache"
-          tar -xzf "$archive" -C "$HOME/portable geo test"
+          test "$(sha256sum "$wheel" | cut -d' ' -f1)" = "$wheel_expected"
+          archive_expanded_bytes=$("$WSL_PYTHON" - "$archive" <<'PY'
+          import pathlib, posixpath, sys, tarfile
+          total = 0
+          root = pathlib.Path(sys.argv[1]).name.removesuffix('.tar.gz')
+          with tarfile.open(sys.argv[1], 'r:gz') as bundle:
+              for member in bundle.getmembers():
+                  path = pathlib.PurePosixPath(member.name)
+                  if path.is_absolute() or '..' in path.parts or not path.parts or path.parts[0] != root:
+                      raise SystemExit(f'unsafe archive member path: {member.name!r}')
+                  if not (member.isfile() or member.isdir() or member.issym()):
+                      raise SystemExit(f'unsupported archive member type: {member.name!r}')
+                  if member.issym():
+                      target = pathlib.PurePosixPath(member.linkname)
+                      resolved = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), member.linkname))
+                      if target.is_absolute() or resolved == '..' or resolved.startswith('../') or pathlib.PurePosixPath(resolved).parts[0] != root:
+                          raise SystemExit(f'unsafe archive symlink: {member.name!r} -> {member.linkname!r}')
+                  if member.isfile():
+                      total += member.size
+          print(total)
+          PY
+          )
+          printf 'archive_expanded_regular_file_bytes=%s\n' "$archive_expanded_bytes"
+          mkdir -p "$HOME/portable geo 測試" "$HOME/portable geo outputs" "$HOME/portable geo cache" "$HOME/wheel install 東京" "$HOME/read-only install" "$HOME/fresh wheel cache"
+          tar -xzf "$archive" -C "$HOME/portable geo 測試"
           root=$(basename "$archive" .tar.gz)
-          app="$HOME/portable geo test/$root/bin/portable-geo-spike"
+          app="$HOME/portable geo 測試/$root/bin/portable-geo-spike"
           env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$app" --version
           env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$app" doctor --json
           env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$app" calculate --seed 42 --samples 100000
-          env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$app" map --seed 42 --output-dir "$HOME/portable geo outputs/map"
-          test -s "$HOME/portable geo outputs/map/elevation.tif"
-          test -s "$HOME/portable geo outputs/map/elevation-map.png"
-          test -s "$HOME/portable geo outputs/map/metadata.json"
-          mv "$HOME/portable geo test/$root" "$HOME/relocated geo test"
-          rm -rf "$HOME/portable geo test"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$app" map --seed 42 --output-dir "$HOME/portable geo outputs/archive-map"
+          test -s "$HOME/portable geo outputs/archive-map/elevation.tif"
+          test -s "$HOME/portable geo outputs/archive-map/elevation-map.png"
+          test -s "$HOME/portable geo outputs/archive-map/metadata.json"
+
+          wheel_dir="$HOME/wheel install 東京"
+          uv pip install --offline --python "$wheel_dir/.venv/bin/python" --no-deps --no-build "$wheel"
+          "$wheel_dir/.venv/bin/portable-geo-spike" --version
+          "$wheel_dir/.venv/bin/portable-geo-spike" doctor --json
+          "$wheel_dir/.venv/bin/portable-geo-spike" calculate --seed 42 --samples 100000
+          "$wheel_dir/.venv/bin/portable-geo-spike" map --seed 42 --output-dir "$HOME/portable geo outputs/wheel-map"
+          "$wheel_dir/.venv/bin/python" - "$HOME/portable geo outputs/archive-map" "$HOME/portable geo outputs/wheel-map" <<'PY'
+          import json, pathlib, sys
+          import numpy as np
+          import rasterio
+          from matplotlib import image as mpl_image
+          archive, wheel = map(pathlib.Path, sys.argv[1:])
+          assert json.loads((archive/'metadata.json').read_text()) == json.loads((wheel/'metadata.json').read_text())
+          with rasterio.open(archive/'elevation.tif') as a, rasterio.open(wheel/'elevation.tif') as b:
+              assert a.profile == b.profile and np.array_equal(a.read(), b.read())
+          assert np.array_equal(mpl_image.imread(archive/'elevation-map.png'), mpl_image.imread(wheel/'elevation-map.png'))
+          print('semantic_comparison=PASS (metadata, raster profile/data, PNG pixels)')
+          PY
+
+          install="$HOME/read-only install"
+          cp -a "$HOME/portable geo 測試/$root" "$install/"
+          mkdir -p "$HOME/writable output" "$HOME/writable cache"
+          chmod -R a-w "$install/$root"
+          if find "$install/$root" -type f -perm /222 -print -quit | grep -q .; then echo 'read-only install still has writable files' >&2; exit 1; fi
+          if id wsl-smoke >/dev/null 2>&1; then userdel -r wsl-smoke; fi
+          useradd --create-home --shell /bin/bash wsl-smoke
+          chown -R root:root "$install/$root"
+          chmod 755 "$install" "$HOME" "$HOME/writable output" "$HOME/writable cache"
+          chmod -R a+rX "$install/$root"
+          chmod -R a+w "$HOME/writable output" "$HOME/writable cache"
+          runuser -u wsl-smoke -- env -i HOME=/home/wsl-smoke PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/writable cache" "$install/$root/bin/portable-geo-spike" map --seed 42 --output-dir "$HOME/writable output/map"
+          test -s "$HOME/writable output/map/elevation.tif"
+          test -s "$HOME/writable output/map/elevation-map.png"
+          test -s "$HOME/writable output/map/metadata.json"
+          printf 'readonly_install=PASS (unprivileged uid=%s; install files have no write bits; output/cache writable)\n' "$(id -u wsl-smoke)"
+          chmod -R u+w "$install/$root"
+          mv "$install/$root" "$HOME/relocated geo test"
+          rmdir "$install"
           relocated="$HOME/relocated geo test/bin/portable-geo-spike"
           env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$relocated" doctor --json
-          stat -c '%n %s bytes' "$HOME/portable geo outputs/map/"*
-          '@ | Set-Content -Path $scriptPath -Encoding utf8NoBOM; (Get-Content -Raw $scriptPath).Replace("`r`n", "`n") | Set-Content -Path $scriptPath -Encoding utf8NoBOM -NoNewline
+          mv "$HOME/relocated geo test" "$HOME/second relocated geo test"
+          rm -rf "$HOME/relocated geo test"
+          relocated="$HOME/second relocated geo test/bin/portable-geo-spike"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin PROJ_NETWORK=OFF UV_OFFLINE=1 XDG_CACHE_HOME="$HOME/portable geo cache" "$relocated" doctor --json
+          stat -c '%n %s bytes' "$HOME/portable geo outputs/archive-map/"*
+          printf 'wheel_expanded_file_bytes=%s\n' "$("$WSL_PYTHON" -c 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(sum(i.file_size for i in z.infolist()))' "$wheel")"
+          '@ | Set-Content -Path $scriptPath -Encoding utf8NoBOM
+          (Get-Content -Raw $scriptPath).Replace("`r`n", "`n") | Set-Content -Path $scriptPath -Encoding utf8NoBOM -NoNewline
           $scriptLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $scriptPath).Trim()
           $archiveLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $archive.FullName).Trim()
-          & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $scriptLinux $archiveLinux $actual 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt') -Append
-          if ($LASTEXITCODE -ne 0) { throw "WSL offline smoke failed with exit code $LASTEXITCODE" }
-          'result=PASS: checksum, extract, version, doctor, calculate, map, output inspection and relocation' >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
-          'WSL smoke PASS: checksum, extract, launcher, doctor, calculate, map, outputs and relocation.' >> $env:GITHUB_STEP_SUMMARY
+          $wheelLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $wheel.FullName).Trim()
+          $evidencePath = Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt'
+          $evidenceLinux = (& wsl.exe --distribution $env:WSL_DISTRO --user root --exec wslpath -u $evidencePath).Trim()
+          & wsl.exe --distribution $env:WSL_DISTRO --user root --exec bash $scriptLinux $archiveLinux $wheelLinux $actual $wheelActual $evidenceLinux
+          $smokeExit = $LASTEXITCODE
+          if ($smokeExit -ne 0) { throw "WSL offline smoke failed with exit code $smokeExit" }
+          'result=PASS: archive smoke, fresh offline wheel install, read-only install, Unicode path, semantic comparison, expanded sizes, and two relocations; startup timing not run' >> (Join-Path $env:RUNNER_TEMP 'wsl-evidence.txt')
+          'WSL smoke PASS: archive, fresh wheel install, read-only install, Unicode path, semantic comparison, expanded sizes and two relocations; startup timing not run.' >> $env:GITHUB_STEP_SUMMARY
 
       - name: Remove ephemeral Ubuntu distro
         if: always()
@@ -145,7 +296,7 @@ jobs:
           $distro = 'portable-geo-phase7'
           if (Get-Command wsl.exe -ErrorAction SilentlyContinue) {
             $names = @(& wsl.exe --list --quiet 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() })
-            if ($names -contains $distro) {
+            if ($names -ccontains $distro) {
               & wsl.exe --unregister $distro
               if ($LASTEXITCODE -ne 0) { throw "Failed to unregister ephemeral distro $distro" }
             }
