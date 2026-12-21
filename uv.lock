@@ -302,7 +302,7 @@ wheels = [
 
 [[package]]
 name = "portable-geo-spike"
-version = "0.3.3"
+version = "0.3.4"
 source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },

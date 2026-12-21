@@ -103,7 +103,7 @@ In a project's `.mise.toml`, pin the GitHub release and use the archive names pr
 
 ```toml
 [tools."github:turboBasic/spike-app-distribution"]
-version = "0.3.3"
+version = "0.3.4"
 strip_components = 1
 bin_path = "bin"
 
@@ -113,7 +113,7 @@ linux-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-linux-amd64.tar.
 windows-x64 = { asset_pattern = "portable-geo-spike-{{ version }}-windows-amd64.zip" }
 ```
 
-Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgrade from `0.1.0`, update the pinned version to `0.3.3` and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names; the mise GitHub release smoke workflow exercises these patterns and the `0.1.0` to `0.2.0` upgrade on native Linux AMD64, macOS ARM64 and Windows AMD64 runners.
+Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgrade from `0.1.0`, update the pinned version to `0.3.4` and run `mise install` again. The archive contains `bin/` after removing its versioned root, so `bin_path = "bin"` exposes the launcher while retaining its adjacent runtime. The `asset_pattern` values match the full archive names; the mise GitHub release smoke workflow exercises these patterns and the `0.1.0` to `0.2.0` upgrade on native Linux AMD64, macOS ARM64 and Windows AMD64 runners.
 
 ## Run offline under WSL2
 
