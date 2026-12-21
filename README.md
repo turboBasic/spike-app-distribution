@@ -61,11 +61,12 @@ uv sync --locked --no-install-project --no-build --group ci
 uv run --locked --no-sync python scripts/preflight.py --target darwin-arm64
 uv run --locked --no-sync python scripts/build.py
 cargo test --locked --manifest-path native/Cargo.toml
-uv run --locked --no-sync python scripts/wheel.py
+uv run --locked --no-sync cibuildwheel --output-dir tmp/build/<target>/dist .
+uv run --locked --no-sync python scripts/wheel.py --target <target>
 uv run --locked --no-sync python scripts/package.py
 ```
 
-Set `--target` to `linux-amd64` or `windows-amd64` on those hosts. Preflight verifies the pinned PBS runtime and installs locked dependencies before the build. Outputs are under `tmp/build/<target>/`. Do not reuse one target’s output for another.
+Replace `<target>` with `darwin-arm64`, `linux-amd64` or `windows-amd64` for the native host. On Linux, direct cibuildwheel output to `tmp/build/linux-amd64/repaired` because it repairs the wheel in the pinned manylinux container. Preflight verifies the pinned PBS runtime and installs locked dependencies before the build. Outputs are under `tmp/build/<target>/`. Do not reuse one target’s output for another.
 
 ## Install a standalone archive
 

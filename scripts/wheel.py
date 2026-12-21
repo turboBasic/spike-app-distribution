@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build and inspect the native worker wheel for this host."""
+"""Verify the cibuildwheel artifact for this host."""
 
+import argparse
 import json
 import platform
 import re
@@ -18,11 +19,14 @@ TARGETS = {
 }
 
 
-def build() -> Path:
+def verify(target: str | None = None) -> Path:
     host = (platform.system(), platform.machine())
     if host not in TARGETS:
         raise RuntimeError(f"unsupported wheel host: {host[0]}/{host[1]}")
-    target, expected_platform = TARGETS[host]
+    host_target, expected_platform = TARGETS[host]
+    if target is not None and target != host_target:
+        raise RuntimeError(f"requested wheel target {target} does not match host target {host_target}")
+    target = host_target
     build_dir = ROOT / "tmp/build" / target
     manifest_path = build_dir / "build.json"
     if not manifest_path.is_file():
@@ -31,19 +35,7 @@ def build() -> Path:
     if manifest["target"] != target or manifest["version"] != _version():
         raise RuntimeError("native build record target or version does not match this build")
 
-    dist = build_dir / "dist"
-    dist.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["uv", "build", "--wheel", "--out-dir", str(dist)], cwd=ROOT, check=True)
-    wheels = list(dist.glob("*.whl"))
-    if len(wheels) != 1:
-        raise RuntimeError(f"expected one wheel in {dist}, found {len(wheels)}")
-    wheel = wheels[0]
-    if target == "linux-amd64":
-        subprocess.run(["auditwheel", "show", str(wheel)], check=True)
-        repaired = build_dir / "repaired"
-        repaired.mkdir(exist_ok=True)
-        subprocess.run(["auditwheel", "repair", "--plat", expected_platform, "--wheel-dir", str(repaired), str(wheel)], check=True)
-        wheel = wheel_artifact(build_dir, target)
+    wheel = wheel_artifact(build_dir, target)
     if not wheel.name.endswith("-" + expected_platform + ".whl"):
         raise RuntimeError(f"unsupported or unexpected wheel tag: {wheel.name}")
     _inspect_native(worker=worker_artifact(build_dir, target), target=target)
@@ -124,10 +116,13 @@ def _version() -> str:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", choices=tuple(target for target, _ in TARGETS.values()))
+    args = parser.parse_args()
     try:
-        print(build())
+        print(verify(args.target))
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-        print(f"wheel build failed: {error}", file=sys.stderr)
+        print(f"wheel verification failed: {error}", file=sys.stderr)
         return 1
     return 0
 
