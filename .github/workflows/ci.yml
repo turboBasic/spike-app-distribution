@@ -165,7 +165,11 @@ jobs:
             run_logged native-build uv run --locked --no-sync python scripts/build.py
           fi
           run_logged rust-tests cargo test --locked --manifest-path native/Cargo.toml
-          run_logged wheel-build uv run --locked --no-sync python scripts/wheel.py
+          wheel_output="tmp/build/$TARGET/dist"
+          if [[ "$TARGET" == linux-amd64 ]]; then wheel_output="tmp/build/$TARGET/repaired"; fi
+          mkdir -p "$wheel_output"
+          run_logged wheel-build uv run --locked --no-sync cibuildwheel --output-dir "$wheel_output" .
+          run_logged wheel-verify uv run --locked --no-sync python scripts/wheel.py --target "$TARGET"
           run_logged unit-preflight uv run --locked --no-sync python -m unittest discover -s tests -p test_preflight.py
           run_logged unit-ci-evidence uv run --locked --no-sync python -m unittest discover -s tests -p test_ci_evidence.py
           run_logged unit-worker env PYTHONPATH=src uv run --locked --no-sync python -m unittest discover -s tests -p test_worker.py
