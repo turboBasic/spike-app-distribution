@@ -2,6 +2,8 @@
 
 This CLI packages a Python geospatial demo and a native Rust worker as either a platform wheel or a relocatable runtime archive. The map uses deterministic simulated terrain; it does not download real terrain.
 
+For another project adopting this approach, see the [spike handoff](docs/spike-results.md) for the Python–Rust boundary, distribution and tooling choices, and what the spike verified.
+
 ## Release channels and publisher setup
 
 The normalized distribution name is `portable-geo-spike`. Check ownership and availability independently on [PyPI](https://pypi.org/project/portable-geo-spike/) and [TestPyPI](https://test.pypi.org/project/portable-geo-spike/) before configuring either publisher. Existing projects use a normal trusted publisher configured on that project’s publishing settings. If a project does not exist yet, configure a pending publisher from the account settings; it does not reserve the project name and is claimed only after the first successful upload. Stop if the project exists but is not controlled by the intended account, or if ownership/name availability is unclear.
@@ -24,7 +26,7 @@ After the TestPyPI publisher and environment are configured, set only `ENABLE_TE
 
 After a successful TestPyPI upload, `testpypi-install-smoke` runs on macOS ARM64 (`darwin-arm64`), Ubuntu AMD64 (`linux-amd64`) and Windows AMD64 (`windows-amd64`). Each runner downloads its target wheel from TestPyPI, verifies the exact manifest filename and digest, resolves locked runtime dependencies from production PyPI, then installs offline. It runs `--version`, `doctor --json`, `calculate --seed 42 --samples 100000` and `map --seed 42 --output-dir ...`. The `testpypi-smoke-<target>-<commit-sha>` run artifacts retain the wheel record, runtime version, command output and generated map hashes. A successful upload alone does not establish an installation pass.
 
-The v0.3.0 TestPyPI rehearsal passed for all three targets in [recovery run 49166329400](https://github.com/turboBasic/spike-app-distribution/actions/runs/49166329400), using source run [49162510420](https://github.com/turboBasic/spike-app-distribution/actions/runs/49162510420). See [spike results](docs/spike-results.md#testpypi-v030-rehearsal-and-recovery) for wheel and map hashes, remediation history and retained evidence. Twine warned for each upload that `long_description_content_type` was missing (defaulting to `text/x-rst`) and `long_description` was missing; publication and installs succeeded.
+The v0.3.0 TestPyPI rehearsal passed for all three targets after recovery. Twine warned that the uploads omitted `long_description_content_type` and `long_description`. Publication and installs succeeded. [Source run](https://github.com/turboBasic/spike-app-distribution/actions/runs/49162510420), [recovery run](https://github.com/turboBasic/spike-app-distribution/actions/runs/49166329400).
 
 The aggregate `build-manifest.json` records the release `tag`, `version`, `distribution`, and each target’s wheel and archive filenames and SHA-256 values under `targets.<target>.artifacts`. The wheel targets are `darwin-arm64`, `linux-amd64` and `windows-amd64`. Keep the aggregate from the source run; do not rebuild during rehearsal or promotion.
 
@@ -117,7 +119,7 @@ Then run `mise install` and `mise exec -- portable-geo-spike --version`. To upgr
 
 ## Run offline under WSL2
 
-Use Ubuntu on WSL2 with an AMD64 Windows host. Download all assets from the same release inside WSL, then check, extract and run from a path containing spaces. Independent smoke runs passed for v0.1.0 and v0.2.0; the latter's host, artifact, retained evidence and scope are recorded in [spike results](docs/spike-results.md#wsl2-v020-linux-archive-smoke).
+Use Ubuntu on WSL2 with an AMD64 Windows host. Download all assets from the same release inside WSL, then check, extract and run from a path containing spaces. Independent smoke runs passed for v0.1.0 and v0.2.0. The v0.2.0 follow-up also checked offline wheel installation, Unicode paths, and a read-only installation. [WSL2 follow-up](https://github.com/turboBasic/spike-app-distribution/actions/runs/49266023295).
 
 ```sh
 sha256sum --check SHA256SUMS
@@ -148,4 +150,4 @@ Keep the launcher and its `runtime` directory together. `doctor --json` should r
 
 ## Validation status
 
-Real-release mise installation, correct asset selection, intact runtime, public launcher, map generation and pin/upgrade from v0.1.0 to v0.2.0: **PASS** on Ubuntu 24.04, macOS 15 and Windows Server 2025. Independent WSL2 Ubuntu AMD64 smoke using the v0.1.0 and v0.2.0 Linux artifacts: **PASS**. v0.2.0 evidence covers offline checksum and CLI/map operations, output inspection, and two sequential relocations through paths with spaces; it does not cover every acceptance check. See [spike results](docs/spike-results.md) for run links and evidence limits.
+Real-release mise installation and upgrade from v0.1.0 to v0.2.0 passed on Ubuntu 24.04, macOS 15, and Windows Server 2025. The v0.3.3 TestPyPI and PyPI install checks passed on all three supported targets. [Validation results and test limits](docs/spike-results.md#what-the-spike-established).
