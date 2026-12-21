@@ -35,6 +35,10 @@ build = "cp313-*"
 
 [tool.cibuildwheel.linux]
 manylinux-x86_64-image = "quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e"
+skip = "*-musllinux_*"
+
+[tool.cibuildwheel.macos]
+repair-wheel-command = ""
 
 [tool.cibuildwheel.windows]
 repair-wheel-command = ""
